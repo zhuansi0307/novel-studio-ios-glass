@@ -1,0 +1,102 @@
+name: NovelStudio
+options:
+  bundleIdPrefix: com.norval
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  developmentLanguage: zh-Hans
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+  NovelStudio:
+    type: application
+    platform: iOS
+    sources:
+      - path: NovelStudio
+      - path: Shared
+    info:
+      path: NovelStudio/Info.plist
+      properties:
+        CFBundleDisplayName: 写作台
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: zh-Hans
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.norval.novelstudio.refresh
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.norval.novelstudio
+            CFBundleURLSchemes:
+              - novelstudio
+    settings:
+      base:
+        PRODUCT_NAME: NovelStudio
+        PRODUCT_BUNDLE_IDENTIFIER: com.norval.novelstudio
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: NO
+    dependencies:
+      - target: StudioWidget
+        embed: true
+
+  StudioWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: StudioWidget
+      - path: Shared
+    info:
+      path: StudioWidget/Info.plist
+      properties:
+        CFBundleDisplayName: 写作台
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_NAME: StudioWidget
+        PRODUCT_BUNDLE_IDENTIFIER: com.norval.novelstudio.widget
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+
+schemes:
+  NovelStudio:
+    build:
+      targets:
+        NovelStudio: all
+        StudioWidget: all
+    run:
+      config: Debug
+    archive:
+      config: Release

@@ -1,0 +1,9 @@
+build/
+dist/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+NovelStudio/Info.plist
+StudioWidget/Info.plist
+.DS_Store
+xcuserdata/
