@@ -77,6 +77,8 @@ final class StudioStore {
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var bgTask: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored private(set) var isActive = true
+    /// 调试构建的离线演示模式（不发任何网络请求）。
+    @ObservationIgnored var demoMode = false
 
     init() {
         let d = UserDefaults.standard
@@ -182,6 +184,7 @@ final class StudioStore {
     }
 
     func logout() {
+        demoMode = false
         pollTask?.cancel()
         pollTask = nil
         StudioCredentials.clearToken()
@@ -243,6 +246,7 @@ final class StudioStore {
     // MARK: - 推送（长轮询）
 
     func startPolling() {
+        guard !demoMode else { return }
         pollTask?.cancel()
         pollTask = Task { [weak self] in await self?.pollLoop() }
     }
@@ -359,6 +363,7 @@ final class StudioStore {
     /// 启动 / 回到前台：补齐正在运行的聊天的最新一步，并收尾已经结束的活动。
     func seedActivities() async {
         guard liveActivitiesEnabled, isLoggedIn, bootstrap != nil else { return }
+        guard !demoMode else { syncAllActivities(); return }
         let tracked = Set(activities.trackedChatIds)
         for meta in chats where (meta.running || tracked.contains(meta.id)) && lastAssistant[meta.id] == nil {
             if let d = try? await fetchChat(meta.id),
@@ -492,6 +497,7 @@ final class StudioStore {
     }
 
     func loadChat(_ id: String) async {
+        guard !demoMode else { return }
         do {
             var d = try await fetchChat(id)
             if let old = details[id] {

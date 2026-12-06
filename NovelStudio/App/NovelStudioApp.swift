@@ -42,6 +42,12 @@ struct RootView: View {
         .animation(.spring(duration: 0.35), value: store.toast)
         .task {
             NotificationDelegate.shared.onOpen = { id in store.openChat(id) }
+            #if DEBUG
+            if StudioStore.isDemoLaunch {
+                store.loadDemo()
+                return
+            }
+            #endif
             await store.start()
         }
         .onOpenURL { url in store.handle(url: url) }
