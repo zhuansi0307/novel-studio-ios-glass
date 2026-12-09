@@ -88,6 +88,12 @@ extension StudioStore {
         if args.contains("-demoBook"), let book = cachedBooks("webnovel")?.first {
             chatsPath = [.book(book)]
         }
+        if args.contains("-demoVersion") {
+            chatsPath = [.version(system: "webnovel", book: "雾港纪事", id: "demo-v1")]
+        }
+        if args.contains("-demoSettings") {
+            selectedTab = .settings
+        }
         if args.contains("-demoReader") {
             let chapters = cachedChapters(system: "webnovel", book: "雾港纪事") ?? []
             chatsPath = [.reader(system: "webnovel", chapters: chapters, index: max(0, chapters.count - 1), title: "雾港纪事")]
@@ -118,6 +124,28 @@ extension StudioStore {
             "沈砚握着船票的手指收紧了。江水在船底下推来推去，声音很低，像是谁在隔壁屋里压着嗓子说话。",
             "对岸的灯塔一明一暗。他数着那光，数到第七下的时候，船票背面的字又变了：不要上岸。",
         ].joined(separator: "\n")
+        // 一份润色记录：原稿 → 润色稿（版本对比页用）
+        let before = [
+            "入夜以后，雾从江面上一层层地漫上来，先吞了对岸的灯，然后又吞了码头的缆桩。",
+            "“末班渡船十一点开。”售票窗后面的老人头也没有抬。",
+            "他没有答话。",
+        ].joined(separator: "\n")
+        let after = [
+            "入夜以后，雾从江面上一层层漫上来，先吞了对岸的灯，再吞了码头的缆桩。",
+            "“末班渡船十一点开。”售票窗后面的老人没有抬头，“过了点，就得等明早。”",
+            "他没有答话。",
+            "票根背面那行铅笔字是今天下午才浮出来的。",
+        ].joined(separator: "\n")
+        let version: [String: Any] = [
+            "id": "demo-v1", "kind": "polish", "chapter": "第0012章-雾港夜渡.md", "created": now - 3_600_000, "decision": "",
+            "model": "gemini-4-neon-medium", "request": "节奏快一点", "reference_included": true, "reference_chars": 54_510,
+            "stats": ["beforeWords": 80, "afterWords": 105], "before": before, "after": after, "current": before,
+        ]
+        cache.store("version/webnovel/雾港纪事/demo-v1", json: JSON(any: version))
+        var summary = version
+        summary["before"] = nil; summary["after"] = nil; summary["current"] = nil
+        cache.store("versions/webnovel/雾港纪事", json: JSON(any: ["versions": [summary]] as [String: Any]))
+
         let path = "雾港纪事/正文/第12章.md"
         cache.store(CacheKey.file("webnovel", path), json: JSON(any: [
             "path": path, "text": text, "mtime": now, "words": Fmt.countWords(text),

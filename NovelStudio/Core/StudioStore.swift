@@ -1158,6 +1158,7 @@ final class StudioStore {
     }
 
     func loadVersions(system: String, book: String, chapter: String = "") async throws -> [VersionSummary] {
+        if demoMode { return cachedVersions(system: system, book: book) ?? [] }
         var query = ["system": system, "book": book]
         if !chapter.isEmpty { query["chapter"] = chapter }
         let key = chapter.isEmpty ? "versions/\(system)/\(book)" : nil
@@ -1165,7 +1166,8 @@ final class StudioStore {
     }
 
     func loadVersion(system: String, book: String, id: String) async throws -> VersionDetail {
-        VersionDetail(json: try await api.get("/api/manuscripts", query: ["system": system, "book": book, "id": id],
+        if demoMode, let cached = cachedVersion(system: system, book: book, id: id) { return cached }
+        return VersionDetail(json: try await api.get("/api/manuscripts", query: ["system": system, "book": book, "id": id],
                                               cacheKey: "version/\(system)/\(book)/\(id)", timeout: 60))
     }
 
