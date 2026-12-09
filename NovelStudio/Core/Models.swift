@@ -365,6 +365,10 @@ struct Chapter: Identifiable, Hashable {
     let words: Int
     /// 正文文件的修改时间（毫秒），用来判断本机缓存是不是最新。
     let mtime: Double
+    /// 这一章正文的写手、写手记录（起草 / 修改 / 润色每次一条）、修改与润色版本数。
+    let writer: WriterInfo?
+    let records: [ChapterRecord]
+    let versionCount: Int
 
     init(json j: JSON) {
         n = j["n"].int
@@ -372,6 +376,15 @@ struct Chapter: Identifiable, Hashable {
         path = j["path"].str
         words = j["words"].int ?? 0
         mtime = j["mtime"].double ?? 0
+        writer = WriterInfo(json: j["writer"])
+        records = j["records"].array.map(ChapterRecord.init(json:))
+        versionCount = j["versionCount"].int ?? 0
+    }
+
+    static func stripExt(_ name: String) -> String {
+        var t = name
+        for ext in [".md", ".txt"] where t.lowercased().hasSuffix(ext) { t.removeLast(ext.count) }
+        return t
     }
 
     var readable: Bool { !path.isEmpty }
@@ -405,12 +418,19 @@ struct FileContent {
     let text: String
     let mtime: Double
     let words: Int
+    /// 修改记录条数（正文章节是书稿版本，其他文件是手工修改记录）。
+    let historyCount: Int
+    let isChapter: Bool
+    let book: String
 
     init(json j: JSON) {
         path = j["path"].str
         text = j["text"].str
         mtime = j["mtime"].double ?? 0
         words = j["words"].int ?? 0
+        historyCount = j["historyCount"].int ?? 0
+        isChapter = j["isChapter"].bool
+        book = j["book"].str
     }
 }
 

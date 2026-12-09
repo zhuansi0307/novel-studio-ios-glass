@@ -14,6 +14,16 @@ enum Route: Hashable {
     case reader(system: String, chapters: [Chapter], index: Int, title: String)
     case folder(system: String, path: String)
     case file(system: String, path: String)
+    /// 章节详情：写手记录、修改记录入口。
+    case chapterInfo(system: String, book: String, chapter: Chapter)
+    /// 书稿版本（润色稿 / 手工修改）。
+    case versions(system: String, book: String)
+    case version(system: String, book: String, id: String)
+    /// 文件的修改记录。
+    case fileHistory(system: String, path: String)
+    case fileRecord(system: String, path: String, id: String)
+    /// 二创拆解（book 为空时列出拆文库全部原著）。
+    case analysis(book: String)
 }
 
 enum ConnectionState: Equatable {
@@ -25,6 +35,8 @@ struct NewChatPreset: Equatable {
     var system: String?
     var book: String?
     var mode: String?
+    /// 预填的第一句话（例如拆解命令）。
+    var text: String? = nil
 }
 
 @Observable
@@ -1125,9 +1137,11 @@ final class StudioStore {
         Task { _ = try? await readFile(system: system, path: path) }
     }
 
-    func saveFile(system: String, path: String, text: String, mtime: Double) async throws -> Double {
+    func saveFile(system: String, path: String, text: String, mtime: Double, note: String = "") async throws -> Double {
         var body: [String: Any] = ["system": system, "path": path, "text": text]
         if mtime > 0 { body["mtime"] = mtime }
+        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedNote.isEmpty { body["note"] = String(trimmedNote.prefix(200)) }
         let j = try await api.call("PUT", "/api/file", body: body, timeout: 60)
         let newMtime = j["mtime"].double ?? 0
         // 缓存里换成刚保存的版本，阅读器马上看到改动
@@ -1135,6 +1149,104 @@ final class StudioStore {
             "path": path, "text": text, "mtime": newMtime, "words": Fmt.countWords(text),
         ] as [String: Any]))
         return newMtime
+    }
+
+    // MARK: - 书稿版本
+
+    func cachedVersions(system: String, book: String) -> [VersionSummary]? {
+        cache.json("versions/\(system)/\(book)").map { $0["versions"].array.map(VersionSummary.init(json:)) }
+    }
+
+    func loadVersions(system: String, book: String, chapter: String = "") async throws -> [VersionSummary] {
+        var query = ["system": system, "book": book]
+        if !chapter.isEmpty { query["chapter"] = chapter }
+        let key = chapter.isEmpty ? "versions/\(system)/\(book)" : nil
+        return try await api.get("/api/manuscripts", query: query, cacheKey: key)["versions"].array.map(VersionSummary.init(json:))
+    }
+
+    func loadVersion(system: String, book: String, id: String) async throws -> VersionDetail {
+        VersionDetail(json: try await api.get("/api/manuscripts", query: ["system": system, "book": book, "id": id],
+                                              cacheKey: "version/\(system)/\(book)/\(id)", timeout: 60))
+    }
+
+    func cachedVersion(system: String, book: String, id: String) -> VersionDetail? {
+        cache.json("version/\(system)/\(book)/\(id)").map(VersionDetail.init(json:))
+    }
+
+    /// 采用某一稿（原稿 / 润色稿 / 深度稿），服务器会把它写回正文。
+    func chooseVersion(system: String, book: String, id: String, choice: String) async throws {
+        try await api.call("POST", "/api/manuscripts", body: ["system": system, "book": book, "id": id, "choice": choice], timeout: 60)
+        booksVersion[system, default: 0] += 1
+    }
+
+    /// 基于某一稿手工修改：服务器另存一条手工修改记录并写回正文。
+    func saveVersionEdit(system: String, book: String, id: String, sourceVariant: String, text: String, note: String) async throws -> Bool {
+        let j = try await api.call("POST", "/api/manuscripts", body: [
+            "system": system, "book": book, "id": id, "saveEdit": true, "sourceVariant": sourceVariant,
+            "text": text, "note": String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200)),
+        ], timeout: 60)
+        booksVersion[system, default: 0] += 1
+        return !j["unchanged"].bool
+    }
+
+    func deleteVersion(system: String, book: String, id: String) async throws {
+        try await api.call("POST", "/api/manuscripts", body: ["system": system, "book": book, "id": id, "remove": true])
+        api.cache.remove("version/\(system)/\(book)/\(id)")
+        booksVersion[system, default: 0] += 1
+    }
+
+    /// 下载整本书的某一稿（txt），存到临时目录给分享面板用。
+    func downloadVersion(system: String, book: String, id: String, variant: String, label: String) async throws -> URL {
+        let data = try await api.raw("GET", "/api/manuscripts", query: ["system": system, "book": book, "id": id, "download": variant], timeout: 300)
+        let name = (book.split(separator: "/").last.map(String.init) ?? book) + "-" + label + ".txt"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    func clearWriterHistory(system: String, book: String, chapter: Int) async throws {
+        try await api.call("POST", "/api/chapters/writer-history/clear", body: ["system": system, "book": book, "chapter": chapter])
+        booksVersion[system, default: 0] += 1
+    }
+
+    // MARK: - 参考原文
+
+    func cachedRefs(book: String) -> RefsInfo? {
+        cache.json("refs/" + book).map(RefsInfo.init(json:))
+    }
+
+    func loadRefs(book: String) async throws -> RefsInfo {
+        RefsInfo(json: try await api.get("/api/refs", query: ["system": "webnovel", "book": book], cacheKey: "refs/" + book))
+    }
+
+    func saveRefBudget(book: String, tokens: Int) async throws {
+        try await api.call("POST", "/api/refs/budget", body: ["book": book, "tokens": tokens])
+    }
+
+    func deleteRef(book: String, name: String) async throws {
+        try await api.call("POST", "/api/refs/delete", body: ["system": "webnovel", "book": book, "name": name])
+    }
+
+    // MARK: - 拆解与文件修改记录
+
+    func loadAnalysis(book: String) async throws -> JSON {
+        try await api.get("/api/analysis", query: book.isEmpty ? [:] : ["book": book], cacheKey: "analysis/" + book)
+    }
+
+    func cachedAnalysis(book: String) -> JSON? { cache.json("analysis/" + book) }
+
+    func fileHistory(system: String, path: String) async throws -> JSON {
+        try await api.get("/api/file/history", query: ["system": system, "path": path])
+    }
+
+    func fileRecord(system: String, path: String, id: String) async throws -> JSON {
+        try await api.get("/api/file/history", query: ["system": system, "path": path, "id": id], timeout: 60)
+    }
+
+    /// 普通文件恢复到某条记录的修改前 / 修改后（当前内容会先另存一条记录）。
+    func restoreFile(system: String, path: String, id: String, variant: String) async throws {
+        try await api.call("POST", "/api/file/restore", body: ["system": system, "path": path, "id": id, "variant": variant])
+        api.cache.remove(CacheKey.file(system, path))
     }
 
     func upload(system: String, dir: String, name: String, data: Data) async throws {

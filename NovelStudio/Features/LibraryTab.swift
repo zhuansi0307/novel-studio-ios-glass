@@ -86,6 +86,11 @@ struct LibraryTab: View {
                         Button("打开工作区文件夹", systemImage: "folder") {
                             path.append(.folder(system: system, path: ""))
                         }
+                        if system == "ohstory" {
+                            Button("拆文库（拆解进度、上传原著）", systemImage: "scissors") {
+                                path.append(.analysis(book: ""))
+                            }
+                        }
                         Button("新聊天", systemImage: "square.and.pencil") {
                             store.presentNewChat(NewChatPreset(system: system))
                         }
@@ -231,7 +236,7 @@ struct BookDetailView: View {
     @Environment(StudioStore.self) private var store
     let book: Book
 
-    @State private var section = 0
+    @State private var tab = ""
     @State private var chapters: [Chapter] = []
     @State private var loaded = false
     @State private var refreshing = false
@@ -258,24 +263,31 @@ struct BookDetailView: View {
                     downloadStrip
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
-                Picker("内容", selection: $section) {
-                    Text(book.kind == "ref" ? "拆解" : "章节").tag(0)
-                    Text("文件").tag(1)
-                }
-                .pickerStyle(.segmented)
-                if section == 0 {
-                    if book.kind == "ref" {
-                        FolderListContent(system: book.system, path: book.rel)
-                    } else {
-                        chapterList
+                if tabs.count > 1 {
+                    Picker("内容", selection: Binding(get: { activeTab }, set: { tab = $0 })) {
+                        ForEach(tabs, id: \.id) { t in
+                            Text(t.label).tag(t.id)
+                        }
                     }
-                } else {
+                    .pickerStyle(.segmented)
+                    .sensoryFeedback(.selection, trigger: activeTab)
+                }
+                switch activeTab {
+                case "chapters":
+                    chapterList
+                case "versions":
+                    VersionsList(system: book.system, book: book.rel)
+                case "refs":
+                    RefsList(book: book.rel)
+                case "analysis":
+                    AnalysisContent(book: book.rel)
+                default:
                     FolderListContent(system: book.system, path: book.rel)
                 }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
-            .animation(.smooth(duration: 0.3), value: section)
+            .animation(.smooth(duration: 0.3), value: tab)
             .animation(.smooth(duration: 0.3), value: downloading)
         }
         .background { AmbientBackground() }
@@ -291,7 +303,7 @@ struct BookDetailView: View {
                     Menu {
                         Button("缓存全部章节（离线可读）", systemImage: "arrow.down.circle") { downloadAll() }
                             .disabled(downloading || chapters.isEmpty)
-                        Button("打开作品文件夹", systemImage: "folder") { section = 1 }
+                        Button("打开作品文件夹", systemImage: "folder") { tab = "files" }
                         Divider()
                         Button("永久删除作品…", systemImage: "trash", role: .destructive) { confirmDeleteBook = true }
                     } label: {
@@ -322,6 +334,19 @@ struct BookDetailView: View {
             NewTaskSheet(initialSystem: book.system, preset: ["book": book.rel, "count": "1"], type: "write")
         }
     }
+
+    /// 同网页版的项目资料分页：章节 · 版本 · 参考原文（原创）· 文件；拆文库的原著是 拆解 · 文件。
+    private var tabs: [(id: String, label: String)] {
+        if book.kind == "ref" {
+            return book.system == "ohstory" ? [("analysis", "拆解"), ("files", "文件")] : [("files", "文件")]
+        }
+        var list: [(id: String, label: String)] = [("chapters", "章节"), ("versions", "版本")]
+        if book.system == "webnovel" { list.append(("refs", "参考原文")) }
+        list.append(("files", "文件"))
+        return list
+    }
+
+    private var activeTab: String { tabs.contains { $0.id == tab } ? tab : tabs[0].id }
 
     private var hero: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -416,15 +441,27 @@ struct BookDetailView: View {
             ContentUnavailableView("还没有章节", systemImage: "doc.text", description: Text("正文目录里还没有章节文件。"))
         } else {
             ForEach(Array(chapters.enumerated()), id: \.element.id) { index, chapter in
-                if chapter.readable {
-                    NavigationLink(value: Route.reader(system: book.system, chapters: chapters, index: index, title: book.name)) {
-                        ChapterRow(chapter: chapter, cached: cachedPaths.contains(chapter.path))
+                HStack(spacing: 8) {
+                    if chapter.readable {
+                        NavigationLink(value: Route.reader(system: book.system, chapters: chapters, index: index, title: book.name)) {
+                            ChapterRow(chapter: chapter, cached: cachedPaths.contains(chapter.path))
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        ChapterRow(chapter: chapter, cached: false).opacity(0.55)
+                    }
+                    // 章节资料：写手记录、手工编辑、修改与润色对比
+                    NavigationLink(value: Route.chapterInfo(system: book.system, book: book.rel, chapter: chapter)) {
+                        Image(systemName: chapter.versionCount > 0 || !chapter.records.isEmpty ? "clock.arrow.circlepath" : "info.circle")
+                            .font(.body.weight(.medium))
+                            .frame(width: 46, height: 46)
+                            .contentShape(Circle())
+                            .glassEffect(.regular.interactive(), in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .cardScrollEffect()
-                } else {
-                    ChapterRow(chapter: chapter, cached: false).opacity(0.55)
+                    .accessibilityLabel("章节资料")
                 }
+                .cardScrollEffect()
             }
         }
     }
@@ -512,11 +549,13 @@ struct ChapterRow: View {
                 Text(chapter.displayTitle)
                     .font(.body)
                     .lineLimit(1)
-                if chapter.words > 0 {
-                    Text("\(chapter.words) 字")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    if chapter.words > 0 { Text("\(chapter.words) 字") }
+                    if let w = chapter.writer { Text(w.who.isEmpty ? w.model : w.who).lineLimit(1) }
+                    if chapter.versionCount > 0 { Text("\(chapter.versionCount) 个版本") }
                 }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
             if cached {

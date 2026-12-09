@@ -299,6 +299,18 @@ struct RouteView: View {
             FolderView(system: system, path: path)
         case .file(let system, let path):
             FileEditorView(system: system, path: path)
+        case .chapterInfo(let system, let book, let chapter):
+            ChapterInfoView(system: system, book: book, chapter: chapter)
+        case .versions(let system, let book):
+            VersionsView(system: system, book: book)
+        case .version(let system, let book, let id):
+            VersionDetailView(system: system, book: book, id: id)
+        case .fileHistory(let system, let path):
+            FileHistoryView(system: system, path: path)
+        case .fileRecord(let system, let path, let id):
+            FileRecordView(system: system, path: path, id: id)
+        case .analysis(let book):
+            AnalysisView(book: book)
         }
     }
 }

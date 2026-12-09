@@ -138,6 +138,7 @@ struct ReaderView: View {
                     FileEditorView(system: system, path: chapter.path, inSheet: true) {
                         Task { await load() }
                     }
+                    .navigationDestination(for: Route.self) { RouteView(route: $0) }
                 }
             }
         }

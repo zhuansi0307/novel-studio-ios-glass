@@ -210,13 +210,25 @@ struct FileEditorView: View {
     @State private var saving = false
     @State private var errorText: String? = nil
     @State private var conflict = false
+    @State private var note = ""
+    @State private var previewing = false
+    @State private var historyCount = 0
 
     private var fileName: String { (path as NSString).lastPathComponent }
     private var dirty: Bool { loaded && text != original }
+    private var delta: String {
+        let d = Fmt.countWords(text) - Fmt.countWords(original)
+        return d == 0 ? "字数不变" : "\(d > 0 ? "+" : "")\(d) 字"
+    }
 
     var body: some View {
         Group {
-            if loaded {
+            if loaded && previewing {
+                ScrollView {
+                    DiffRowsView(result: TextDiff.compare(original, text), onlyChanged: true)
+                        .padding(16)
+                }
+            } else if loaded {
                 TextEditor(text: $text)
                     .font(.system(.body, design: path.hasSuffix(".json") || path.hasSuffix(".jsonl") ? .monospaced : .default))
                     .lineSpacing(4)
@@ -230,6 +242,30 @@ struct FileEditorView: View {
             }
         }
         .background { ReaderPaper() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if dirty {
+                // 修改备注 + 预览改动（同网页版编辑栏）
+                VStack(spacing: 8) {
+                    TextField("修改备注（可选，例如：精简对话、改结尾节奏）", text: $note)
+                        .font(.subheadline)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .glassEffect(.regular.interactive(), in: Capsule())
+                    HStack {
+                        Text(delta).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        Spacer()
+                        Toggle(previewing ? "继续编辑" : "预览改动", isOn: $previewing.animation(.smooth))
+                            .toggleStyle(.button)
+                            .buttonStyle(.glass)
+                            .controlSize(.small)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.smooth(duration: 0.25), value: dirty)
         .navigationTitle(fileName)
         .navigationBarTitleDisplayMode(.inline)
         .detailScreen()
@@ -237,6 +273,14 @@ struct FileEditorView: View {
             if inSheet {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }
+                }
+            }
+            if historyCount > 0 && !dirty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: Route.fileHistory(system: system, path: path)) {
+                        Image(systemName: "clock.arrow.circlepath")
+                    }
+                    .accessibilityLabel("修改记录（\(historyCount)）")
                 }
             }
             ToolbarItem(placement: .principal) {
@@ -280,6 +324,7 @@ struct FileEditorView: View {
         }
         do {
             let file = try await store.readFile(system: system, path: path)
+            historyCount = file.historyCount
             if text == original {
                 // 还没动过：直接换成最新版
                 text = file.text
@@ -304,9 +349,12 @@ struct FileEditorView: View {
         let snapshot = text
         Task {
             do {
-                mtime = try await store.saveFile(system: system, path: path, text: snapshot, mtime: mtime)
+                mtime = try await store.saveFile(system: system, path: path, text: snapshot, mtime: mtime, note: note)
                 original = snapshot
-                store.toast = "已保存"
+                note = ""
+                previewing = false
+                historyCount += 1
+                store.toast = "已保存，修改记录里能对比和恢复"
                 onSaved?()
             } catch let error as APIError where error.status == 409 {
                 conflict = true

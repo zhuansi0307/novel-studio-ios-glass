@@ -18,6 +18,7 @@ struct NewChatSheet: View {
         _system = State(initialValue: preset?.system ?? "webnovel")
         _book = State(initialValue: preset?.book ?? "")
         _mode = State(initialValue: preset?.mode ?? "work")
+        _text = State(initialValue: preset?.text ?? "")
     }
 
     var body: some View {
