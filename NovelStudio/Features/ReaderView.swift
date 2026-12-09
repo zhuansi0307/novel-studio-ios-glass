@@ -21,6 +21,7 @@ struct ReaderView: View {
     @AppStorage("reader.fontSize") private var fontSize: Double = 19
     @AppStorage("reader.serif") private var serif = true
     @Namespace private var ns
+    @Environment(\.colorScheme) private var scheme
 
     init(system: String, chapters: [Chapter], index: Int, bookTitle: String) {
         self.system = system
@@ -117,7 +118,17 @@ struct ReaderView: View {
         .navigationTitle(bookTitle)
         .navigationBarTitleDisplayMode(.inline)
         .detailScreen()
-        .safeAreaInset(edge: .bottom, spacing: 0) { controls }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            controls
+                .background(alignment: .bottom) {
+                    // 控制条下面的正文渐隐成纸色，玻璃按钮不和文字叠在一起
+                    LinearGradient(colors: [ReaderPaper.color(scheme).opacity(0), ReaderPaper.color(scheme).opacity(0.94), ReaderPaper.color(scheme)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height: 96)
+                        .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(false)
+                }
+        }
         .animation(.smooth(duration: 0.3), value: index)
         .sensoryFeedback(.selection, trigger: pageTick)
         .task(id: index) { await load() }
@@ -308,8 +319,11 @@ private extension View {
 struct ReaderPaper: View {
     @Environment(\.colorScheme) private var scheme
 
+    static func color(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 0.09, green: 0.09, blue: 0.10) : Color(red: 0.98, green: 0.97, blue: 0.94)
+    }
+
     var body: some View {
-        (scheme == .dark ? Color(red: 0.09, green: 0.09, blue: 0.10) : Color(red: 0.98, green: 0.97, blue: 0.94))
-            .ignoresSafeArea()
+        Self.color(scheme).ignoresSafeArea()
     }
 }

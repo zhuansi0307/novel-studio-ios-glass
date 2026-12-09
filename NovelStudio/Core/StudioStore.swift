@@ -943,6 +943,91 @@ final class StudioStore {
         }
     }
 
+    /// 压缩上下文：发 /compact，AI 把前面的对话整理成摘要再继续（和网页版一样）。
+    func compact(_ id: String) async {
+        do { try await send(text: "/compact", to: id) } catch { report(error) }
+    }
+
+    /// 多选删除：按工作区分批调 /api/chats/bulk-delete；在跑的聊天会被跳过。返回给用户看的结果。
+    func bulkDelete(_ ids: Set<String>) async -> String {
+        let targets = chats.filter { ids.contains($0.id) && !$0.running && !$0.isTask }
+        var deleted: [String] = []
+        var runningCount = 0
+        var failedCount = 0
+        for (system, group) in Dictionary(grouping: targets, by: \.system) {
+            do {
+                let j = try await api.call("POST", "/api/chats/bulk-delete",
+                                           body: ["system": system, "book": "", "ids": group.map(\.id)], timeout: 120)
+                deleted += j["deleted"].array.compactMap(\.string)
+                runningCount += j["running"].array.count
+                failedCount += j["failed"].array.count
+            } catch {
+                report(error)
+                failedCount += group.count
+            }
+        }
+        removeChats(deleted)
+        let parts = [
+            deleted.isEmpty ? nil : "已删除 \(deleted.count) 个聊天",
+            runningCount > 0 ? "\(runningCount) 个正在运行，没删" : nil,
+            failedCount > 0 ? "\(failedCount) 个删除失败" : nil,
+        ].compactMap { $0 }
+        return parts.isEmpty ? "没有可删除的聊天" : parts.joined(separator: "，")
+    }
+
+    private func removeChats(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        let set = Set(ids)
+        for id in ids {
+            api.cache.remove(CacheKey.chat(id))
+            details[id] = nil
+            lastAssistant[id] = nil
+        }
+        withAnimation(.smooth) { chats.removeAll { set.contains($0.id) } }
+        chatsPath.removeAll { route in
+            if case .chat(let id) = route { return set.contains(id) }
+            return false
+        }
+        activities.endMissing(keeping: Set(chats.map(\.id)))
+        tasksVersion += 1
+    }
+
+    /// 永久删除作品（要输入书名确认，服务器同时删掉绑定在这本书上的聊天和任务）。返回删掉的聊天数。
+    func deleteBook(system: String, rel: String, confirm: String) async throws -> Int {
+        let j = try await api.call("POST", "/api/books/delete", body: ["system": system, "rel": rel, "confirm": confirm], timeout: 120)
+        api.cache.remove(CacheKey.chapters(system, rel))
+        removeChats(chats.filter { $0.system == system && $0.book == rel }.map(\.id))
+        booksVersion[system, default: 0] += 1
+        return j["chatsRemoved"].int ?? 0
+    }
+
+    /// AI 回复里的文件路径 → 工作区里的相对路径（规则同网页版）。打不开的返回 nil。
+    func resolveChatPath(_ raw: String, chat: ChatMeta) -> (path: String, isDir: Bool)? {
+        var file = raw
+        if file.lowercased().hasPrefix("file://") { file = String(file.dropFirst(7)) }
+        file = file.components(separatedBy: CharacterSet(charactersIn: "?#")).first ?? file
+        file = file.removingPercentEncoding ?? file
+        if file.contains("\\") || file.split(separator: "/").contains("..") || file.hasPrefix("~") { return nil }
+        while file.hasPrefix("./") { file.removeFirst(2) }
+        let last = file.split(separator: "/").last.map(String.init) ?? file
+        let isDir = file.hasSuffix("/") || last.range(of: #"\.[A-Za-z0-9]{1,6}$"#, options: .regularExpression) == nil
+        while file.hasSuffix("/") { file.removeLast() }
+        if file.hasPrefix("/") {
+            var root = system(chat.system)?.dir ?? ""
+            while root.hasSuffix("/") { root.removeLast() }
+            guard !root.isEmpty else { return nil }
+            if file == root { return ("", true) }
+            guard file.hasPrefix(root + "/") else { return nil }
+            file = String(file.dropFirst(root.count + 1))
+        } else if !chat.book.isEmpty && !file.hasPrefix(chat.book + "/") {
+            // 「正文/第0001章.md」这类书内路径：补上书的目录
+            let first = file.split(separator: "/").first.map(String.init) ?? file
+            let inBook: Set<String> = ["正文", "大纲", "设定集", "设定", "审查报告", "参考原文", "追踪", "_设定草稿", ".webnovel", ".story-system"]
+            if inBook.contains(first) || !file.contains("/") { file = chat.book + "/" + file }
+        }
+        return (file, isDir)
+    }
+
     func cancelTask(_ id: String) async {
         do { try await api.call("POST", "/api/chats/\(id)/cancel") } catch { report(error) }
     }

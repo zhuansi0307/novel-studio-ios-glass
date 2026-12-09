@@ -60,7 +60,7 @@ jobs:
           xcrun simctl launch "$UDID" $B; shot 01-login 7; alive login
           xcrun simctl terminate "$UDID" $B || true
 
-          xcrun simctl launch "$UDID" $B -demo; shot 02-chats 7; alive chats
+          xcrun simctl launch "$UDID" $B -demo; shot 02-chats 12; alive chats
           xcrun simctl terminate "$UDID" $B || true
 
           xcrun simctl launch "$UDID" $B -demo -demoChat; shot 03-chat 7; alive chat

@@ -8,6 +8,7 @@ struct MessageRow: View, Equatable {
     var onApply: () -> Void = {}
 
     @State private var showActivity = false
+    @State private var copied = false
 
     /// AI 输出时只有最后一条在变，其余消息直接跳过重绘。
     static func == (a: MessageRow, b: MessageRow) -> Bool {
@@ -197,6 +198,23 @@ struct MessageRow: View, Equatable {
                 Text("用时 " + StudioFormat.duration(end.timeIntervalSince(message.date)))
                 if let cost = message.cost, cost > 0 {
                     Text(String(format: "$%.2f", cost))
+                }
+                Spacer(minLength: 6)
+                if !message.text.isEmpty {
+                    Button {
+                        UIPasteboard.general.string = message.text
+                        withAnimation(.smooth) { copied = true }
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.6))
+                            withAnimation(.smooth) { copied = false }
+                        }
+                    } label: {
+                        Label(copied ? "已复制" : "复制", systemImage: copied ? "checkmark" : "doc.on.doc")
+                            .contentTransition(.symbolEffect(.replace))
+                            .foregroundStyle(copied ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+                    }
+                    .buttonStyle(.plain)
+                    .sensoryFeedback(.success, trigger: copied) { _, now in now }
                 }
             }
             .font(.caption2)

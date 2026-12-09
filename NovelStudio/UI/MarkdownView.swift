@@ -21,7 +21,7 @@ struct MarkdownBlock: Identifiable, Hashable {
 
     static func inline(_ s: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: s, options: options)) ?? AttributedString(s)
+        return (try? AttributedString(markdown: FileLinks.rewrite(s), options: options)) ?? AttributedString(s)
     }
 
     static func parse(_ source: String) -> [MarkdownBlock] {
@@ -146,6 +146,87 @@ struct MarkdownBlock: Identifiable, Hashable {
 
     private static func isSeparator(_ cell: String) -> Bool {
         !cell.isEmpty && cell.allSatisfy { $0 == "-" || $0 == ":" }
+    }
+}
+
+/// AI 回复里的文件路径变成可点的链接（studio-file:路径），点了在聊天里打开那个文件或文件夹。
+/// 识别规则照网页版：`代码` 里像路径的、[文字](路径) 里不是网址的。
+enum FileLinks {
+    static let scheme = "studio-file"
+
+    private static let codeRE = try! NSRegularExpression(pattern: "`([^`\\n]+)`")
+    private static let linkRE = try! NSRegularExpression(pattern: "\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\)")
+    private static let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-~")
+    private static let bookFolders = ["正文", "大纲", "设定集", "设定", "审查报告", "参考原文", "追踪", "拆文库", "待拆", "长篇", "短篇", "_设定草稿"]
+
+    static func looksLikePath(_ t: String) -> Bool {
+        guard t.count > 1, t.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return false }
+        let lower = t.lowercased()
+        if lower.hasPrefix("file://") || t.hasPrefix("~/") || t.hasPrefix("./") || t.hasPrefix("../") { return true }
+        if ["/opt/", "/home/", "/root/", "/tmp/", "/var/", "/srv/"].contains(where: { t.hasPrefix($0) }) { return true }
+        if t.range(of: #"^\.[\w-]+/"#, options: .regularExpression) != nil { return true }
+        if t.hasSuffix("/") && t.count > 1 { return true }
+        if bookFolders.contains(where: { t == $0 || t.hasPrefix($0 + "/") }) { return true }
+        if t.range(of: #"\.(md|txt|json|jsonl|py|js|db|yaml|yml)$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return t.contains("/") || t.range(of: #"^[\w.-]+$"#, options: .regularExpression) != nil || t.hasSuffix(".md")
+        }
+        return false
+    }
+
+    static func label(_ path: String) -> String {
+        var p = path
+        while p.hasSuffix("/") { p.removeLast() }
+        var last = p.split(separator: "/").last.map(String.init) ?? p
+        for ext in [".md", ".txt"] where last.lowercased().hasSuffix(ext) { last.removeLast(ext.count) }
+        return last.isEmpty ? path : last
+    }
+
+    static func url(_ path: String) -> String {
+        scheme + ":" + (path.addingPercentEncoding(withAllowedCharacters: allowed) ?? path)
+    }
+
+    /// 从 studio-file: 链接取回原路径。
+    static func path(from url: URL) -> String? {
+        guard url.scheme == scheme else { return nil }
+        let raw = url.absoluteString.dropFirst(scheme.count + 1)
+        return String(raw).removingPercentEncoding
+    }
+
+    private static func escape(_ s: String) -> String {
+        s.replacingOccurrences(of: "[", with: "［").replacingOccurrences(of: "]", with: "］")
+    }
+
+    static func rewrite(_ s: String) -> String {
+        guard s.contains("`") || s.contains("](") else { return s }
+        var out = replace(linkRE, in: s) { g in
+            let target = g[2]
+            let lower = target.lowercased()
+            if lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("mailto:") { return nil }
+            if target.hasPrefix("~") { return nil }
+            return "[\(escape(g[1]))](\(url(target)))"
+        }
+        out = replace(codeRE, in: out) { g in
+            let code = g[1]
+            guard looksLikePath(code), !code.hasPrefix("~"), code.contains("/") || code.hasSuffix(".md") || code.hasSuffix(".txt") else { return nil }
+            return "[\(escape(label(code)))](\(url(code)))"
+        }
+        return out
+    }
+
+    private static func replace(_ re: NSRegularExpression, in s: String, _ transform: ([String]) -> String?) -> String {
+        let ns = s as NSString
+        let matches = re.matches(in: s, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return s }
+        let out = NSMutableString(string: s)
+        for m in matches.reversed() {
+            var groups: [String] = []
+            for i in 0..<m.numberOfRanges {
+                let r = m.range(at: i)
+                groups.append(r.location == NSNotFound ? "" : ns.substring(with: r))
+            }
+            if let rep = transform(groups) { out.replaceCharacters(in: m.range, with: rep) }
+        }
+        return out as String
     }
 }
 

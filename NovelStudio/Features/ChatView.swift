@@ -19,6 +19,9 @@ struct ChatView: View {
     @State private var loadingOlder = false
     @State private var finishedTick = 0
     @State private var sendTick = 0
+    @State private var showCompact = false
+    @State private var showBindBook = false
+    @State private var opened: OpenedPath? = nil
 
     private var detail: ChatDetail? { store.details[chatId] }
     private var meta: ChatMeta? { store.chats.first(where: { $0.id == chatId }) ?? detail?.meta }
@@ -60,15 +63,48 @@ struct ChatView: View {
                 if !title.isEmpty { Task { await store.update(chatId, ["title": title]) } }
             }
         }
-        .confirmationDialog("删除这个聊天？", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("删除", role: .destructive) {
+        .confirmationDialog("永久删除「\(meta?.title ?? "聊天")」？", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("永久删除", role: .destructive) {
                 Task {
                     if await store.delete(chatId) { dismiss() }
                 }
             }
         } message: {
-            Text("会连同运行记录和 AI 那边的对话记录一起删掉，不能恢复。")
+            Text("会删掉这个\(meta?.isTask == true ? "任务" : "聊天")的全部记录：消息、每次运行的输入输出，以及服务器上 AI 的对话记录。删了不能恢复。书里已经写好的文件不受影响。\(meta?.running == true ? "它还在运行，会先停下来。" : "")")
         }
+        .alert("压缩上下文？", isPresented: $showCompact) {
+            Button("取消", role: .cancel) {}
+            Button("压缩") { Task { await store.compact(chatId) } }
+        } message: {
+            Text("当前约 \((meta?.ctx ?? 0) / 1000)k tokens。AI 会把前面的对话整理成摘要再继续，聊天记录都保留；之后 AI 只记得摘要里的要点。")
+        }
+        .sheet(isPresented: $showBindBook) {
+            if let m = meta {
+                BindBookSheet(meta: m)
+            }
+        }
+        .sheet(item: $opened) { item in
+            NavigationStack {
+                Group {
+                    if item.isDir {
+                        FolderView(system: item.system, path: item.path)
+                    } else {
+                        FileEditorView(system: item.system, path: item.path, inSheet: true)
+                    }
+                }
+                .navigationDestination(for: Route.self) { RouteView(route: $0) }
+            }
+        }
+        .environment(\.openURL, OpenURLAction { url in
+            // AI 回复里的文件路径：在聊天里直接打开
+            guard let raw = FileLinks.path(from: url) else { return .systemAction }
+            if let m = meta, let target = store.resolveChatPath(raw, chat: m) {
+                opened = OpenedPath(system: m.system, path: target.path, isDir: target.isDir)
+            } else {
+                store.toast = "这条引用定位不到工作区里的文件"
+            }
+            return .handled
+        })
         .sheet(isPresented: $showEngine) {
             if let m = meta {
                 ChatEngineSheet(meta: m, initial: store.selection(for: m))
@@ -88,7 +124,7 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    ChatInfoStrip(meta: m) { showEngine = true }
+                    ChatInfoStrip(meta: m, onModel: { showEngine = true }, onContext: { askCompact(m) })
                     if d.olderCount > 0 {
                         olderButton(d, proxy: proxy)
                     }
@@ -154,6 +190,9 @@ struct ChatView: View {
                     sending: sending,
                     discussion: m.isDiscussion,
                     commands: m.isDiscussion ? [] : store.commands(for: m.system),
+                    systemName: store.systemShort(m.system),
+                    canToggleMode: !m.isTask && !m.running,
+                    onToggleMode: { Task { await store.setMode(chatId, m.isDiscussion ? "work" : "discussion") } },
                     onSend: send,
                     onStop: { Task { await store.stop(chatId) } }
                 )
@@ -260,6 +299,13 @@ struct ChatView: View {
                 } label: {
                     Label("模型与写手：\(store.modelLabel(m))", systemImage: m.engine == "antigravity" ? "atom" : "cpu")
                 }
+                if !m.isDiscussion && !m.isTask {
+                    Button {
+                        showBindBook = true
+                    } label: {
+                        Label(m.book.isEmpty ? "绑定作品…" : "绑定作品：\(m.bookName)", systemImage: "book.closed")
+                    }
+                }
                 Section {
                     Button(m.pinned ? "取消置顶" : "置顶", systemImage: m.pinned ? "pin.slash" : "pin") {
                         Task { await store.update(chatId, ["pinned": !m.pinned]) }
@@ -268,8 +314,15 @@ struct ChatView: View {
                         renameText = m.title
                         showRename = true
                     }
-                    Button("开新对话（AI 忘掉前文）", systemImage: "arrow.counterclockwise") {
-                        Task { await store.fresh(chatId) }
+                    Button("压缩上下文…", systemImage: "rectangle.compress.vertical") {
+                        askCompact(m)
+                    }
+                    .disabled(m.running || m.queued)
+                    Button("开新对话（AI 从头开始）", systemImage: "arrow.counterclockwise") {
+                        Task {
+                            await store.fresh(chatId)
+                            store.toast = "已开新对话：AI 只记得最近几条聊天"
+                        }
                     }
                     .disabled(m.running)
                     Button("刷新", systemImage: "arrow.clockwise") {
@@ -277,7 +330,7 @@ struct ChatView: View {
                     }
                 }
                 Section {
-                    Button("删除聊天", systemImage: "trash", role: .destructive) {
+                    Button("永久删除…", systemImage: "trash", role: .destructive) {
                         confirmDelete = true
                     }
                 }
@@ -285,6 +338,14 @@ struct ChatView: View {
         } label: {
             Image(systemName: "ellipsis")
         }
+    }
+
+    private func askCompact(_ m: ChatMeta) {
+        if m.running || m.queued || sending {
+            store.toast = "这轮还在运行，结束后再压缩"
+            return
+        }
+        showCompact = true
     }
 
     // MARK: - 应用剧情建议
@@ -346,6 +407,7 @@ struct ChatInfoStrip: View {
     @Environment(StudioStore.self) private var store
     let meta: ChatMeta
     var onModel: () -> Void = {}
+    var onContext: () -> Void = {}
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -369,13 +431,78 @@ struct ChatInfoStrip: View {
                         GlassChip(text: label, icon: "list.bullet.clipboard", tint: .orange)
                     }
                     if meta.ctx > 0 {
-                        GlassChip(text: "上下文 \(min(100, meta.ctx * 100 / max(1, store.longContext)))%",
-                                  icon: "gauge.with.dots.needle.50percent")
+                        let percent = min(100, meta.ctx * 100 / max(1, store.longContext))
+                        Button(action: onContext) {
+                            GlassChip(text: "上下文 \(percent)% · 点按压缩",
+                                      icon: "gauge.with.dots.needle.50percent",
+                                      tint: percent >= 80 ? Color.orange : nil)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.vertical, 2)
             }
         }
         .scrollClipDisabled()
+    }
+}
+
+/// 聊天里点开的文件或文件夹。
+struct OpenedPath: Identifiable {
+    let id = UUID()
+    let system: String
+    let path: String
+    let isDir: Bool
+}
+
+/// 绑定作品：发消息时会自动告诉 AI 作品目录在哪。
+struct BindBookSheet: View {
+    @Environment(StudioStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let meta: ChatMeta
+    @State private var books: [Book] = []
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    row(rel: "", name: "不指定")
+                    ForEach(books.filter { $0.kind != "ref" || meta.system == "ohstory" }) { book in
+                        row(rel: book.rel, name: book.name)
+                    }
+                } footer: {
+                    Text("绑定作品后，发消息时会自动告诉 AI 作品目录在哪。")
+                }
+            }
+            .navigationTitle("绑定作品")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .task {
+                books = store.cachedBooks(meta.system) ?? []
+                if let fresh = try? await store.loadBooks(meta.system) { books = fresh }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func row(rel: String, name: String) -> some View {
+        Button {
+            Task {
+                await store.update(meta.id, ["book": rel])
+                dismiss()
+            }
+        } label: {
+            HStack {
+                Text(name).foregroundStyle(.primary)
+                Spacer()
+                if meta.book == rel {
+                    Image(systemName: "checkmark").foregroundStyle(.tint)
+                }
+            }
+        }
     }
 }

@@ -27,6 +27,8 @@ struct StudioSystem: Identifiable, Hashable {
     let short: String
     let commands: [StudioCommand]
     let ready: Bool
+    /// 工作区在服务器上的绝对路径（AI 回复里的绝对路径要按它换成相对路径）。
+    var dir: String = ""
 
     static let fallback: [StudioSystem] = [
         StudioSystem(id: "webnovel", name: "原创 · webnovel", short: "原创", commands: [], ready: true),
@@ -84,7 +86,8 @@ struct Bootstrap {
                 name: s["name"].string ?? key,
                 short: s["short"].string ?? key,
                 commands: s["commands"].array.map { StudioCommand(label: $0["label"].str, text: $0["text"].str) },
-                ready: s["ready"].bool
+                ready: s["ready"].bool,
+                dir: s["dir"].str
             )
         }.sorted { a, b in
             let ra = order.firstIndex(of: a.id) ?? 99

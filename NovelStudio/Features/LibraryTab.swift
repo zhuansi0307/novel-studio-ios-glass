@@ -8,6 +8,7 @@ struct LibraryTab: View {
     @State private var loaded = false
     @State private var refreshing = false
     @State private var path: [Route] = []
+    @State private var deletingBook: Book? = nil
     @Namespace private var zoom
 
     private struct BookGroup: Identifiable {
@@ -55,6 +56,15 @@ struct LibraryTab: View {
                                     .matchedTransitionSource(id: "book-" + book.id, in: zoom)
                             }
                             .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("在文件里查看", systemImage: "folder") {
+                                    path.append(.folder(system: book.system, path: book.rel))
+                                }
+                                Divider()
+                                Button(book.kind == "ref" ? "永久删除原著…" : "永久删除作品…", systemImage: "trash", role: .destructive) {
+                                    deletingBook = book
+                                }
+                            }
                             .cardScrollEffect()
                             .transition(AnyTransition.opacity.combined(with: .scale(scale: 0.96)))
                         }
@@ -98,6 +108,9 @@ struct LibraryTab: View {
                 await reload()
             }
             .navigationDestination(for: Route.self) { RouteView(route: $0, zoom: zoom) }
+            .sheet(item: $deletingBook) { book in
+                DeleteBookSheet(book: book) { Task { await reload() } }
+            }
         }
     }
 
@@ -229,6 +242,8 @@ struct BookDetailView: View {
     @State private var downloadDone = 0
     @State private var downloadTotal = 0
     @State private var downloadTask: Task<Void, Never>? = nil
+    @State private var confirmDeleteBook = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
@@ -277,6 +292,8 @@ struct BookDetailView: View {
                         Button("缓存全部章节（离线可读）", systemImage: "arrow.down.circle") { downloadAll() }
                             .disabled(downloading || chapters.isEmpty)
                         Button("打开作品文件夹", systemImage: "folder") { section = 1 }
+                        Divider()
+                        Button("永久删除作品…", systemImage: "trash", role: .destructive) { confirmDeleteBook = true }
                     } label: {
                         Image(systemName: "ellipsis")
                     }
@@ -291,6 +308,15 @@ struct BookDetailView: View {
             Button("调整参数…") { showTask = true }
         } message: {
             Text("会作为固定任务排队执行，进度在「任务」和灵动岛里看。")
+        }
+        .sheet(isPresented: $confirmDeleteBook) {
+            DeleteBookSheet(book: book) {
+                // 等删除面板收起再退出作品页
+                Task {
+                    try? await Task.sleep(for: .milliseconds(450))
+                    dismiss()
+                }
+            }
         }
         .sheet(isPresented: $showTask) {
             NewTaskSheet(initialSystem: book.system, preset: ["book": book.rel, "count": "1"], type: "write")
@@ -330,7 +356,7 @@ struct BookDetailView: View {
             }
             if book.kind != "ref" {
                 GlassEffectContainer(spacing: 10) {
-                    HStack(spacing: 10) {
+                    VStack(spacing: 10) {
                         Button {
                             confirmWrite = true
                         } label: {
@@ -338,6 +364,7 @@ struct BookDetailView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glassProminent)
+                        HStack(spacing: 10) {
                         Button {
                             store.presentNewChat(NewChatPreset(system: book.system, book: book.rel, mode: "work"))
                         } label: {
@@ -352,6 +379,7 @@ struct BookDetailView: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glass)
+                        }
                     }
                     .controlSize(.large)
                     .labelStyle(.titleAndIcon)
@@ -509,5 +537,81 @@ struct ChapterRow: View {
         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .animation(.bouncy, value: cached)
+    }
+}
+
+/// 永久删除作品 / 原著：要输入书名才能删（同网页版）。
+struct DeleteBookSheet: View {
+    @Environment(StudioStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let book: Book
+    var onDeleted: () -> Void = {}
+    @State private var typed = ""
+    @State private var busy = false
+    @State private var errorText: String? = nil
+
+    private var isRef: Bool { book.kind == "ref" }
+    private var boundChats: Int { store.chats.filter { $0.system == book.system && $0.book == book.rel }.count }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(isRef
+                         ? "会删掉服务器上整个文件夹「\(book.rel)」：原文、拆解报告、人物 / 剧情 / 设定分析、文风索引，以及「待拆」里的同名原文；拆它、给它建索引的任务也一起删掉。"
+                         : "会删掉服务器上整个文件夹「\(book.rel)」：正文、大纲、设定、追踪记录、写手记录、参考原文等全部文件；绑定在这本书上的 \(boundChats) 个聊天和任务也一起删掉。")
+                    Text("删了不能恢复。").fontWeight(.semibold).foregroundStyle(.red)
+                    if isRef {
+                        Text("如果有作品在「文风参考」里用了这本原著，之后写章会提示找不到它，需要把那一行去掉。")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Section {
+                    TextField(book.name, text: $typed)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } header: {
+                    Text("确认请输入书名：\(book.name)")
+                }
+                if let errorText {
+                    Section { Text(errorText).foregroundStyle(.red) }
+                }
+            }
+            .navigationTitle(isRef ? "删除原著" : "删除作品")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(role: .destructive) {
+                        delete()
+                    } label: {
+                        if busy { ProgressView() } else { Text("永久删除") }
+                    }
+                    .tint(.red)
+                    .buttonStyle(.glassProminent)
+                    .disabled(busy || typed.trimmingCharacters(in: .whitespaces) != book.name)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func delete() {
+        busy = true
+        errorText = nil
+        Task {
+            do {
+                let removed = try await store.deleteBook(system: book.system, rel: book.rel, confirm: typed.trimmingCharacters(in: .whitespaces))
+                store.toast = "已删除「\(book.name)」" + (removed > 0 ? "和 \(removed) 个聊天 / 任务" : "")
+                dismiss()
+                onDeleted()
+            } catch {
+                errorText = error.localizedDescription
+            }
+            busy = false
+        }
     }
 }

@@ -6,6 +6,10 @@ struct ChatsTab: View {
     @State private var renaming: ChatMeta? = nil
     @State private var renameText = ""
     @State private var deleting: ChatMeta? = nil
+    @State private var selecting = false
+    @State private var selected: Set<String> = []
+    @State private var confirmBulk = false
+    @State private var bulkBusy = false
     @Namespace private var zoom
     private var visibleChats: [ChatMeta] {
         store.chats
@@ -31,11 +35,25 @@ struct ChatsTab: View {
                         .padding(.top, 40)
                     }
                     ForEach(list) { chat in
-                        NavigationLink(value: Route.chat(chat.id)) {
-                            ChatCard(chat: chat)
-                                .matchedTransitionSource(id: "chat-" + chat.id, in: zoom)
+                        Group {
+                            if selecting {
+                                Button {
+                                    toggle(chat)
+                                } label: {
+                                    ChatCard(chat: chat)
+                                        .overlay(alignment: .topTrailing) { checkmark(chat) }
+                                        .opacity(chat.running ? 0.5 : 1)
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(chat.running)
+                            } else {
+                                NavigationLink(value: Route.chat(chat.id)) {
+                                    ChatCard(chat: chat)
+                                        .matchedTransitionSource(id: "chat-" + chat.id, in: zoom)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
-                        .buttonStyle(.plain)
                         .cardScrollEffect()
                         .transition(AnyTransition.opacity.combined(with: .scale(scale: 0.96)))
                         .contextMenu {
@@ -52,7 +70,13 @@ struct ChatsTab: View {
                                 }
                             }
                             Divider()
-                            Button("删除", systemImage: "trash", role: .destructive) {
+                            Button("多选…", systemImage: "checkmark.circle") {
+                                withAnimation(.smooth) {
+                                    selecting = true
+                                    selected = chat.running ? [] : [chat.id]
+                                }
+                            }
+                            Button("永久删除…", systemImage: "trash", role: .destructive) {
                                 deleting = chat
                             }
                         }
@@ -64,19 +88,69 @@ struct ChatsTab: View {
                 .animation(.smooth(duration: 0.35), value: store.showingCache)
             }
             .background { AmbientBackground() }
-            .navigationTitle("聊天")
+            .navigationTitle(selecting ? "已选 \(selected.count) 个" : "聊天")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    SyncBadge()
+                    if selecting {
+                        Button(allSelected ? "全不选" : "全选") {
+                            withAnimation(.smooth) {
+                                selected = allSelected ? [] : Set(visibleChats.filter { !$0.running }.map(\.id))
+                            }
+                        }
+                    } else {
+                        SyncBadge()
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        store.presentNewChat(NewChatPreset(system: filter.isEmpty ? nil : filter))
-                    } label: {
-                        Image(systemName: "square.and.pencil")
+                    if selecting {
+                        Button("完成") {
+                            withAnimation(.smooth) { selecting = false; selected = [] }
+                        }
+                        .buttonStyle(.glassProminent)
+                    } else {
+                        Menu {
+                            Button("新聊天", systemImage: "square.and.pencil") {
+                                store.presentNewChat(NewChatPreset(system: filter.isEmpty ? nil : filter))
+                            }
+                            Button("多选删除", systemImage: "checkmark.circle") {
+                                withAnimation(.smooth) { selecting = true; selected = [] }
+                            }
+                        } label: {
+                            Image(systemName: "square.and.pencil")
+                        } primaryAction: {
+                            store.presentNewChat(NewChatPreset(system: filter.isEmpty ? nil : filter))
+                        }
+                        .accessibilityLabel("新聊天（长按多选）")
                     }
-                    .accessibilityLabel("新聊天")
                 }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if selecting {
+                    Button(role: .destructive) {
+                        confirmBulk = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            if bulkBusy { ProgressView().tint(.white) } else { Image(systemName: "trash") }
+                            Text(bulkBusy ? "删除中…" : "永久删除 \(selected.count) 个聊天")
+                                .contentTransition(.numericText(value: Double(selected.count)))
+                        }
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.tint(Color.red.opacity(selected.isEmpty ? 0.3 : 0.85)).interactive(), in: Capsule())
+                    .disabled(selected.isEmpty || bulkBusy)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .confirmationDialog("永久删除 \(selected.count) 个聊天？", isPresented: $confirmBulk, titleVisibility: .visible) {
+                Button("永久删除", role: .destructive) { bulkDelete() }
+            } message: {
+                Text("会删掉选中聊天的消息和运行记录，以及服务器上 AI 的对话记录。删除后无法恢复，书里的文件不受影响。")
             }
             .refreshable { await store.reloadBootstrap() }
             .navigationDestination(for: Route.self) { RouteView(route: $0, zoom: zoom) }
@@ -91,15 +165,48 @@ struct ChatsTab: View {
                     renaming = nil
                 }
             }
-            .confirmationDialog("删除这个聊天？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+            .confirmationDialog("永久删除「\(deleting?.title ?? "")」？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                                 titleVisibility: .visible) {
-                Button("删除", role: .destructive) {
+                Button("永久删除", role: .destructive) {
                     if let chat = deleting { Task { _ = await store.delete(chat.id) } }
                     deleting = nil
                 }
             } message: {
-                Text("会连同运行记录和 AI 那边的对话记录一起删掉，不能恢复。")
+                Text("会删掉这个聊天的全部记录：消息、每次运行的输入输出，以及服务器上 AI 的对话记录。删了不能恢复。书里已经写好的文件不受影响。")
             }
+        }
+    }
+
+    private var allSelected: Bool {
+        let ids = visibleChats.filter { !$0.running }.map(\.id)
+        return !ids.isEmpty && ids.allSatisfy { selected.contains($0) }
+    }
+
+    private func toggle(_ chat: ChatMeta) {
+        withAnimation(.bouncy(duration: 0.3)) {
+            if selected.contains(chat.id) { selected.remove(chat.id) } else { selected.insert(chat.id) }
+        }
+    }
+
+    private func checkmark(_ chat: ChatMeta) -> some View {
+        Image(systemName: selected.contains(chat.id) ? "checkmark.circle.fill" : "circle")
+            .font(.title3)
+            .foregroundStyle(selected.contains(chat.id) ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            .contentTransition(.symbolEffect(.replace))
+            .padding(12)
+    }
+
+    private func bulkDelete() {
+        let ids = selected
+        bulkBusy = true
+        Task {
+            let summary = await store.bulkDelete(ids)
+            bulkBusy = false
+            withAnimation(.smooth) {
+                selecting = false
+                selected = []
+            }
+            store.toast = summary
         }
     }
 }

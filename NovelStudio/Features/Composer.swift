@@ -8,6 +8,9 @@ struct Composer: View {
     let sending: Bool
     let discussion: Bool
     let commands: [StudioCommand]
+    var systemName = ""
+    var canToggleMode = false
+    var onToggleMode: () -> Void = {}
     let onSend: () -> Void
     let onStop: () -> Void
 
@@ -18,12 +21,38 @@ struct Composer: View {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending && !queued && !running
     }
 
+    /// 输入「/」开头时匹配的命令（同网页版：只看第一个词，聊剧情模式不弹）。
+    private var slashMatches: [StudioCommand] {
+        guard text.hasPrefix("/"), !discussion, !text.contains("\n") else { return [] }
+        let query = text.dropFirst()
+        guard !query.contains(" ") else { return [] }
+        let q = query.lowercased()
+        return commands.filter { c in
+            q.isEmpty || c.label.lowercased().contains(q) || c.text.lowercased().dropFirst().contains(q)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 8) {
-            if !commands.isEmpty && text.isEmpty && !running {
+            if !slashMatches.isEmpty {
+                slashMenu
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if (!commands.isEmpty || canToggleMode) && text.isEmpty && !running {
                 ScrollView(.horizontal, showsIndicators: false) {
                     GlassEffectContainer(spacing: 8) {
                         HStack(spacing: 8) {
+                            if canToggleMode {
+                                Button(action: onToggleMode) {
+                                    Label(discussion ? "回到工作" : "聊剧情",
+                                          systemImage: discussion ? "hammer" : "bubble.left.and.bubble.right")
+                                        .font(.footnote.weight(.semibold))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                }
+                                .buttonStyle(.plain)
+                                .glassEffect(.regular.tint(Color.teal.opacity(discussion ? 0.0 : 0.25)).interactive(), in: Capsule())
+                            }
                             ForEach(commands) { command in
                                 Button {
                                     text = command.text
@@ -94,6 +123,41 @@ struct Composer: View {
         .animation(.bouncy(duration: 0.4), value: running)
         .animation(.smooth(duration: 0.25), value: text.isEmpty)
         .animation(.smooth(duration: 0.25), value: canSend)
+        .animation(.smooth(duration: 0.25), value: slashMatches.map(\.id))
+    }
+
+    private var slashMenu: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(systemName.isEmpty ? "命令" : systemName + "命令")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 4)
+            ForEach(Array(slashMatches.prefix(8))) { command in
+                Button {
+                    text = command.text
+                    focused = true
+                } label: {
+                    HStack(spacing: 10) {
+                        Text(command.label)
+                            .font(.subheadline.weight(.semibold))
+                        Spacer(minLength: 8)
+                        Text(command.text.trimmingCharacters(in: .whitespaces))
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.bottom, 6)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 12)
     }
 
     /// 聊剧情模式输入框带一点青色，AI 在跑时带一点主题色。
