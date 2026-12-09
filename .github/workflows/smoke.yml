@@ -91,6 +91,17 @@ jobs:
           ls -la shots
           ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i novel || echo "no crash reports"
 
+      - name: UI tests (send message)
+        run: |
+          set +e
+          xcodebuild test -project NovelStudio.xcodeproj -scheme NovelStudio -configuration Debug \
+            -destination "id=$UDID" -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > uitest.log 2>&1
+          code=$?
+          grep -E "Test Case .*(passed|failed)|error: |Executed|TEST (SUCCEEDED|FAILED)" uitest.log | tail -40
+          grep -E "error: " uitest.log | sort -u | head -10 | while IFS= read -r line; do echo "::error::$line"; done
+          exit $code
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -98,4 +109,5 @@ jobs:
           path: |
             shots/
             build.log
+            uitest.log
           if-no-files-found: warn

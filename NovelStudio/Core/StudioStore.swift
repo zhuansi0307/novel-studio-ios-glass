@@ -886,6 +886,16 @@ final class StudioStore {
         withAnimation(.smooth(duration: 0.3)) {
             details[chatId]?.messages.append(ChatMessage(localUser: text, requestId: rid))
         }
+        #if DEBUG
+        if demoMode {
+            // 演示模式（界面自动化测试用）：当作服务器已收到
+            try? await Task.sleep(for: .milliseconds(300))
+            if let i = details[chatId]?.messages.firstIndex(where: { $0.requestId == rid }) {
+                details[chatId]?.messages[i].pending = false
+            }
+            return
+        }
+        #endif
         do {
             let j = try await api.call("POST", "/api/chats/\(chatId)/send",
                                        body: ["text": text, "mode": d.meta.mode, "requestId": rid], timeout: 60)

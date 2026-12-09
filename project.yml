@@ -91,6 +91,19 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         SKIP_INSTALL: YES
 
+  NovelStudioUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: NovelStudioUITests
+    dependencies:
+      - target: NovelStudio
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.norval.novelstudio.uitests
+        TEST_TARGET_NAME: NovelStudio
+
 schemes:
   NovelStudio:
     build:
@@ -99,5 +112,9 @@ schemes:
         StudioWidget: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - NovelStudioUITests
     archive:
       config: Release

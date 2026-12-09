@@ -73,53 +73,74 @@ struct Composer: View {
                 .scrollClipDisabled()
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            GlassEffectContainer(spacing: 10) {
-                HStack(alignment: .bottom, spacing: 10) {
-                    TextField(placeholder, text: $text, axis: .vertical)
-                        .lineLimit(1...7)
-                        .focused($focused)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .glassEffect(fieldGlass, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
-                        .glassEffectID("field", in: ns)
+            // 输入框和按钮不放进同一个玻璃容器：靠得近的玻璃会融成一块，点按钮会被输入框的玻璃接走（发不出消息的原因）
+            HStack(alignment: .bottom, spacing: 10) {
+                TextField(placeholder, text: $text, axis: .vertical)
+                    .lineLimit(1...7)
+                    .focused($focused)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .glassEffect(fieldGlass, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
+                    .accessibilityIdentifier("composerField")
+                Group {
                     if running {
                         Button(action: onStop) {
                             Image(systemName: "stop.fill")
-                                .font(.system(size: 17, weight: .bold))
+                                .font(.system(size: 16, weight: .bold))
                                 .symbolEffect(.pulse, options: .repeating)
-                                .frame(width: 46, height: 46)
+                                .frame(width: 30, height: 30)
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.white)
-                        .glassEffect(Glass.regular.tint(Color.red.opacity(0.85)).interactive(), in: Circle())
-                        .glassEffectID("action", in: ns)
+                        .tint(.red)
+                        .accessibilityIdentifier("stopButton")
                         .accessibilityLabel("停止")
                     } else {
                         Button(action: onSend) {
                             Group {
                                 if sending {
-                                    ProgressView().tint(.white)
+                                    ProgressView()
                                 } else {
                                     Image(systemName: queued ? "hourglass" : "arrow.up")
-                                        .font(.system(size: 18, weight: .bold))
+                                        .font(.system(size: 17, weight: .bold))
                                         .contentTransition(.symbolEffect(.replace))
                                 }
                             }
-                            .frame(width: 46, height: 46)
+                            .frame(width: 30, height: 30)
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(canSend ? Color.white : Color.secondary)
-                        .glassEffect(canSend ? Glass.regular.tint(Color.accentColor).interactive() : Glass.regular, in: Circle())
-                        .glassEffectID("action", in: ns)
+                        .tint(.accentColor)
                         .disabled(!canSend)
+                        .accessibilityIdentifier("sendButton")
                         .accessibilityLabel("发送")
                     }
                 }
-                .padding(.horizontal, 12)
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .transition(AnyTransition.scale.combined(with: .opacity))
             }
+            .padding(.horizontal, 12)
         }
         .padding(.top, 8)
         .padding(.bottom, 8)
+        .toolbar {
+            // 键盘上方：收起键盘 / 发送（打字时不用先收键盘）
+            ToolbarItemGroup(placement: .keyboard) {
+                Button {
+                    focused = false
+                } label: {
+                    Image(systemName: "keyboard.chevron.compact.down")
+                }
+                .accessibilityIdentifier("hideKeyboardButton")
+                .accessibilityLabel("收起键盘")
+                Spacer()
+                if !running {
+                    Button(action: onSend) {
+                        Label("发送", systemImage: "paperplane.fill")
+                    }
+                    .disabled(!canSend)
+                    .accessibilityIdentifier("keyboardSendButton")
+                }
+            }
+        }
         .animation(.bouncy(duration: 0.4), value: running)
         .animation(.smooth(duration: 0.25), value: text.isEmpty)
         .animation(.smooth(duration: 0.25), value: canSend)
@@ -160,11 +181,11 @@ struct Composer: View {
         .padding(.horizontal, 12)
     }
 
-    /// 聊剧情模式输入框带一点青色，AI 在跑时带一点主题色。
+    /// 聊剧情模式输入框带一点青色，AI 在跑时带一点主题色。（不用 interactive：可交互的玻璃会抢触摸）
     private var fieldGlass: Glass {
-        if running { return Glass.regular.tint(Color.accentColor.opacity(0.10)).interactive() }
-        if discussion { return Glass.regular.tint(Color.teal.opacity(0.14)).interactive() }
-        return Glass.regular.interactive()
+        if running { return Glass.regular.tint(Color.accentColor.opacity(0.10)) }
+        if discussion { return Glass.regular.tint(Color.teal.opacity(0.14)) }
+        return Glass.regular
     }
 
     private var placeholder: String {

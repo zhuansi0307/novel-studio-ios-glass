@@ -88,6 +88,18 @@ extension StudioStore {
         if args.contains("-demoBook"), let book = cachedBooks("webnovel")?.first {
             chatsPath = [.book(book)]
         }
+        // 一个空闲的聊天（发送按钮可用），界面自动化测试从这里发消息
+        if let idle = chats.first(where: { $0.id == "c3d4e5f6a1b2" }) {
+            var d = ChatDetail(json: JSON(any: idle.dict))
+            d.messages = [ChatMessage(json: JSON(any: [
+                "id": "i1", "role": "assistant", "status": "done", "model": "opus", "ts": now - 86_400_000,
+                "finished": now - 86_300_000, "text": "去 AI 味完成，删掉了 12 处套话。",
+            ] as [String: Any]))]
+            details[idle.id] = d
+        }
+        if args.contains("-demoIdleChat") {
+            chatsPath = [.chat("c3d4e5f6a1b2")]
+        }
         if args.contains("-demoVersion") {
             chatsPath = [.version(system: "webnovel", book: "雾港纪事", id: "demo-v1")]
         }
