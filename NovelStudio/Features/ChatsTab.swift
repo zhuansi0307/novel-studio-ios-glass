@@ -44,14 +44,14 @@ struct ChatsTab: View {
                                         .overlay(alignment: .topTrailing) { checkmark(chat) }
                                         .opacity(chat.running ? 0.5 : 1)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.pressable)
                                 .disabled(chat.running)
                             } else {
                                 NavigationLink(value: Route.chat(chat.id)) {
                                     ChatCard(chat: chat)
                                         .matchedTransitionSource(id: "chat-" + chat.id, in: zoom)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(.pressable)
                             }
                         }
                         .cardScrollEffect()
@@ -139,8 +139,8 @@ struct ChatsTab: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.tint(Color.red.opacity(selected.isEmpty ? 0.3 : 0.85)).interactive(), in: Capsule())
+                    .buttonStyle(.pressable)
+                    .glassEffect(.regular.tint(Color.red.opacity(selected.isEmpty ? 0.3 : 0.85)), in: Capsule())
                     .disabled(selected.isEmpty || bulkBusy)
                     .padding(.horizontal, 20)
                     .padding(.bottom, 8)
@@ -264,7 +264,7 @@ struct ChatCard: View {
         }
         .padding(14)
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .runningGlow(chat.running, color: SystemStyle.color(chat.system))
         .animation(.smooth, value: chat.running)
     }

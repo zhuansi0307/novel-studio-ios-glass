@@ -454,7 +454,7 @@ struct NarrationPanel: View {
                             .font(.footnote.monospacedDigit().weight(.semibold))
                             .frame(minWidth: 40, minHeight: 34)
                     }
-                    .glassEffect(.regular.interactive(), in: Capsule())
+                    .glassEffect(.regular, in: Capsule())
                 }
                 .controlSize(.regular)
             }

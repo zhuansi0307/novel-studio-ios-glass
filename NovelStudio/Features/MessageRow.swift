@@ -37,7 +37,7 @@ struct MessageRow: View, Equatable {
                     .textSelection(.enabled)
                     .padding(.horizontal, 15)
                     .padding(.vertical, 10)
-                    .glassEffect(.regular.tint(Color.accentColor.opacity(message.pending ? 0.18 : 0.32)).interactive(),
+                    .glassEffect(.regular.tint(Color.accentColor.opacity(message.pending ? 0.18 : 0.32)),
                                  in: RoundedRectangle(cornerRadius: 21, style: .continuous))
                     .contextMenu {
                         Button("复制", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
@@ -171,7 +171,7 @@ struct MessageRow: View, Equatable {
                 .foregroundStyle(.secondary)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             if showActivity {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(message.activity.enumerated()), id: \.offset) { _, line in
@@ -213,7 +213,7 @@ struct MessageRow: View, Equatable {
                             .contentTransition(.symbolEffect(.replace))
                             .foregroundStyle(copied ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .sensoryFeedback(.success, trigger: copied) { _, now in now }
                 }
             }

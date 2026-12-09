@@ -50,8 +50,8 @@ struct Composer: View {
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 7)
                                 }
-                                .buttonStyle(.plain)
-                                .glassEffect(.regular.tint(Color.teal.opacity(discussion ? 0.0 : 0.25)).interactive(), in: Capsule())
+                                .buttonStyle(.pressable)
+                                .glassEffect(.regular.tint(Color.teal.opacity(discussion ? 0.0 : 0.25)), in: Capsule())
                             }
                             ForEach(commands) { command in
                                 Button {
@@ -63,8 +63,8 @@ struct Composer: View {
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 7)
                                 }
-                                .buttonStyle(.plain)
-                                .glassEffect(.regular.interactive(), in: Capsule())
+                                .buttonStyle(.pressable)
+                                .glassEffect(.regular, in: Capsule())
                             }
                         }
                         .padding(.horizontal, 16)
@@ -142,6 +142,7 @@ struct Composer: View {
             }
         }
         .animation(.bouncy(duration: 0.4), value: running)
+        .sensoryFeedback(.impact(weight: .light), trigger: discussion)
         .animation(.smooth(duration: 0.25), value: text.isEmpty)
         .animation(.smooth(duration: 0.25), value: canSend)
         .animation(.smooth(duration: 0.25), value: slashMatches.map(\.id))
@@ -173,7 +174,7 @@ struct Composer: View {
                     .padding(.vertical, 9)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
             }
         }
         .padding(.bottom, 6)

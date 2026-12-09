@@ -232,8 +232,8 @@ struct ReaderView: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 9)
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: Capsule())
+                    .buttonStyle(.pressable)
+                    .glassEffect(.regular, in: Capsule())
                     .glassEffectID("tools", in: ns)
                 } else {
                     Button {
@@ -283,10 +283,10 @@ struct ReaderView: View {
                         }
                         .accessibilityLabel("写润色规则")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .glassEffect(.regular.interactive(), in: Capsule())
+                    .glassEffect(.regular, in: Capsule())
                     .glassEffectID("tools", in: ns)
 
                     Button {

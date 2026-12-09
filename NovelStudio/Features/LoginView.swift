@@ -93,7 +93,7 @@ struct LoginView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 15)
-        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private func login() {

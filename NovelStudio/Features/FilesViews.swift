@@ -29,12 +29,12 @@ struct FolderListContent: View {
                     NavigationLink(value: Route.folder(system: system, path: full)) {
                         FileRow(entry: entry)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                 } else if entry.text {
                     NavigationLink(value: Route.file(system: system, path: full)) {
                         FileRow(entry: entry)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                 } else {
                     FileRow(entry: entry).opacity(0.5)
                 }
@@ -98,7 +98,7 @@ struct FileRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private var icon: String {
@@ -250,7 +250,7 @@ struct FileEditorView: View {
                         .font(.subheadline)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .glassEffect(.regular.interactive(), in: Capsule())
+                        .glassEffect(.regular, in: Capsule())
                     HStack {
                         Text(delta).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         Spacer()

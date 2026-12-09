@@ -86,7 +86,7 @@ struct AmbientBackground: View {
 struct GlassCard<Content: View>: View {
     var cornerRadius: CGFloat = 24
     var tint: Color?
-    var interactive = true
+    var interactive = false
     var padding: CGFloat = 14
     @ViewBuilder var content: Content
 
@@ -135,8 +135,8 @@ struct SystemFilterBar: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 9)
                     }
-                    .buttonStyle(.plain)
-                    .glassEffect(on ? Glass.regular.tint(Color.accentColor).interactive() : Glass.regular.interactive(), in: Capsule())
+                    .buttonStyle(.pressable)
+                    .glassEffect(on ? Glass.regular.tint(Color.accentColor) : Glass.regular, in: Capsule())
                     .glassEffectID(option.id, in: ns)
                 }
                 Spacer(minLength: 0)
@@ -466,4 +466,18 @@ struct DetailScreen: ViewModifier {
 
 extension View {
     func detailScreen() -> some View { modifier(DetailScreen()) }
+}
+
+/// 按下立刻有反应：轻微缩小、变淡，松手弹回。替代会抢触摸、反应慢的「可交互玻璃」。
+struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .animation(.snappy(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+extension ButtonStyle where Self == PressableStyle {
+    static var pressable: PressableStyle { PressableStyle() }
 }

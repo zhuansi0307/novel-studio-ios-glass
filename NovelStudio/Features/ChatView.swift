@@ -219,8 +219,8 @@ struct ChatView: View {
             .padding(.horizontal, unseen > 0 ? 14 : 0)
             .frame(minWidth: 44, minHeight: 44)
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Capsule())
+        .buttonStyle(.pressable)
+        .glassEffect(.regular, in: Capsule())
         .animation(.bouncy, value: unseen)
         .accessibilityLabel(unseen > 0 ? "回到最新，\(unseen) 条新消息" : "回到最新")
     }
@@ -249,8 +249,8 @@ struct ChatView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Capsule())
+        .buttonStyle(.pressable)
+        .glassEffect(.regular, in: Capsule())
         .frame(maxWidth: .infinity)
         .disabled(loadingOlder)
     }
@@ -421,7 +421,7 @@ struct ChatInfoStrip: View {
                         GlassChip(text: store.modelLabel(meta), icon: meta.engine == "antigravity" ? "atom" : "cpu",
                                   tint: meta.engine == "antigravity" ? Color.purple : nil)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .accessibilityHint("点开修改模型与写手")
                     GlassChip(text: "正文 " + store.writerDescription(meta.writer, system: meta.system), icon: "pencil.line")
                     if meta.isDiscussion {
@@ -437,7 +437,7 @@ struct ChatInfoStrip: View {
                                       icon: "gauge.with.dots.needle.50percent",
                                       tint: percent >= 80 ? Color.orange : nil)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                     }
                 }
                 .padding(.vertical, 2)

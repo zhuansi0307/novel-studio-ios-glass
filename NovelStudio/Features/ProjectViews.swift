@@ -188,7 +188,7 @@ struct VersionsList: View {
                     NavigationLink(value: Route.version(system: system, book: book, id: v.id)) {
                         VersionRow(version: v)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .cardScrollEffect()
                     .contextMenu {
                         Button("删除这份记录", systemImage: "trash", role: .destructive) { deleting = v }
@@ -232,7 +232,7 @@ struct VersionsList: View {
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
                         }
-                        .glassEffect(.regular.interactive(), in: Capsule())
+                        .glassEffect(.regular, in: Capsule())
                     }
                 }
             }
@@ -250,8 +250,8 @@ struct VersionsList: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
         }
-        .buttonStyle(.plain)
-        .glassEffect(kind == id ? Glass.regular.tint(.accentColor).interactive() : Glass.regular.interactive(), in: Capsule())
+        .buttonStyle(.pressable)
+        .glassEffect(kind == id ? Glass.regular.tint(.accentColor) : Glass.regular, in: Capsule())
     }
 
     private func load() async {
@@ -324,7 +324,7 @@ struct VersionRow: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 
@@ -484,8 +484,8 @@ struct VersionDetailView: View {
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
                         }
-                        .buttonStyle(.plain)
-                        .glassEffect(mode == item.0 ? Glass.regular.tint(.accentColor).interactive() : Glass.regular.interactive(), in: Capsule())
+                        .buttonStyle(.pressable)
+                        .glassEffect(mode == item.0 ? Glass.regular.tint(.accentColor) : Glass.regular, in: Capsule())
                     }
                 }
             }
@@ -694,7 +694,7 @@ struct VersionEditSheet: View {
                     TextField("修改备注（可选，例如：精简对话、改结尾节奏）", text: $note)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .glassEffect(.regular.interactive(), in: Capsule())
+                        .glassEffect(.regular, in: Capsule())
                     HStack {
                         Text(delta).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         Spacer()
@@ -897,7 +897,7 @@ struct FileHistoryView: View {
                                                         : Route.fileRecord(system: system, path: path, id: r["id"].str)) {
                             row(r)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                         .cardScrollEffect()
                     }
                 }
@@ -929,7 +929,7 @@ struct FileHistoryView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private func load() async {
@@ -1109,13 +1109,13 @@ struct RefsList: View {
                             } label: {
                                 Image(systemName: "trash").foregroundStyle(.red)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.pressable)
                         }
                         .padding(14)
                         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                 }
             } else {
                 ShelfPlaceholder()
@@ -1358,9 +1358,9 @@ struct AnalysisContent: View {
                 }
                 .padding(12)
                 .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
         }
     }
 
@@ -1397,9 +1397,9 @@ struct AnalysisContent: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .cardScrollEffect()
         }
     }

@@ -933,20 +933,45 @@ final class StudioStore {
         do { try await api.call("POST", "/api/chats/\(id)/fresh") } catch { report(error) }
     }
 
+    /// 先改本地（界面立刻变），服务器回来后以服务器为准；失败时改回去。跨境网络等一个来回要几百毫秒，点了不能干等。
+    private func applyLocal(_ id: String, _ change: (inout ChatMeta) -> Void) {
+        withAnimation(.snappy(duration: 0.25)) {
+            if let i = chats.firstIndex(where: { $0.id == id }) { change(&chats[i]) }
+            if var d = details[id] {
+                change(&d.meta)
+                details[id] = d
+            }
+        }
+    }
+
     func update(_ id: String, _ fields: [String: Any]) async {
+        let before = chats.first { $0.id == id } ?? details[id]?.meta
+        applyLocal(id) { m in
+            if let pinned = fields["pinned"] as? Bool { m.pinned = pinned }
+            if let title = fields["title"] as? String, !title.trimmingCharacters(in: .whitespaces).isEmpty { m.title = title }
+            if let book = fields["book"] as? String { m.book = book }
+        }
         do {
             let j = try await api.call("POST", "/api/chats/\(id)/update", body: fields)
             let meta = ChatMeta(json: j["chat"])
             if !meta.id.isEmpty { upsertMeta(meta, fromEvent: false) }
-        } catch { report(error) }
+        } catch {
+            if let before { applyLocal(id) { $0 = before } }
+            report(error)
+        }
     }
 
     func setMode(_ id: String, _ mode: String) async {
+        let previous = chats.first { $0.id == id }?.mode ?? details[id]?.meta.mode
+        applyLocal(id) { $0.mode = mode }
         do {
             let j = try await api.call("POST", "/api/chats/\(id)/mode", body: ["mode": mode])
             let meta = ChatMeta(json: j["chat"])
             if !meta.id.isEmpty { upsertMeta(meta, fromEvent: false) }
-        } catch { report(error) }
+        } catch {
+            if let previous { applyLocal(id) { $0.mode = previous } }
+            report(error)
+        }
     }
 
     func delete(_ id: String) async -> Bool {

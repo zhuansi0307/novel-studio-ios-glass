@@ -55,7 +55,7 @@ struct LibraryTab: View {
                                 BookCard(book: book)
                                     .matchedTransitionSource(id: "book-" + book.id, in: zoom)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.pressable)
                             .contextMenu {
                                 Button("在文件里查看", systemImage: "folder") {
                                     path.append(.folder(system: book.system, path: book.rel))
@@ -199,7 +199,7 @@ struct BookCard: View {
         }
         .padding(14)
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }
 
@@ -446,7 +446,7 @@ struct BookDetailView: View {
                         NavigationLink(value: Route.reader(system: book.system, chapters: chapters, index: index, title: book.name)) {
                             ChapterRow(chapter: chapter, cached: cachedPaths.contains(chapter.path))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                     } else {
                         ChapterRow(chapter: chapter, cached: false).opacity(0.55)
                     }
@@ -456,9 +456,9 @@ struct BookDetailView: View {
                             .font(.body.weight(.medium))
                             .frame(width: 46, height: 46)
                             .contentShape(Circle())
-                            .glassEffect(.regular.interactive(), in: Circle())
+                            .glassEffect(.regular, in: Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .accessibilityLabel("章节资料")
                 }
                 .cardScrollEffect()
@@ -574,7 +574,7 @@ struct ChapterRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .animation(.bouncy, value: cached)
     }
 }

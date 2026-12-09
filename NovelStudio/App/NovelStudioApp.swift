@@ -142,7 +142,7 @@ struct RunningAccessory: View {
                 .padding(.horizontal, 14)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
         } else {
             HStack(spacing: 10) {
                 ConnectionDot()

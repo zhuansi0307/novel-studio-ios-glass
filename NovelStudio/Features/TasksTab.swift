@@ -34,7 +34,7 @@ struct TasksTab: View {
                             TaskCard(task: task)
                                 .matchedTransitionSource(id: "chat-" + task.id, in: zoom)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                         .cardScrollEffect()
                         .transition(AnyTransition.opacity.combined(with: .scale(scale: 0.96)))
                         .contextMenu {
@@ -156,7 +156,7 @@ struct TaskCard: View {
         }
         .padding(14)
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .runningGlow(task.status == "running", color: SystemStyle.color(task.meta.system))
     }
 
