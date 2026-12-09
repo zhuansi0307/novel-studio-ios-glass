@@ -451,3 +451,19 @@ struct ProgressRing: View {
         .animation(.smooth, value: progress)
     }
 }
+
+/// 内页：隐藏标签栏，同时通知收起标签栏配件（不在聊天框下面占地方）。
+struct DetailScreen: ViewModifier {
+    @Environment(StudioStore.self) private var store
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar(.hidden, for: .tabBar)
+            .onAppear { store.detailScreens += 1 }
+            .onDisappear { store.detailScreens = max(0, store.detailScreens - 1) }
+    }
+}
+
+extension View {
+    func detailScreen() -> some View { modifier(DetailScreen()) }
+}

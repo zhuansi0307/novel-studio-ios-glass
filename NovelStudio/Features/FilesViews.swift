@@ -135,7 +135,7 @@ struct FolderView: View {
         .background { AmbientBackground() }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .detailScreen()
         .refreshable { version += 1 }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -232,7 +232,7 @@ struct FileEditorView: View {
         .background { ReaderPaper() }
         .navigationTitle(fileName)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .detailScreen()
         .toolbar {
             if inSheet {
                 ToolbarItem(placement: .cancellationAction) {

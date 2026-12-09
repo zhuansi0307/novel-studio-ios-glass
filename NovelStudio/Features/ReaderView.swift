@@ -116,7 +116,7 @@ struct ReaderView: View {
         .background { ReaderPaper() }
         .navigationTitle(bookTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .detailScreen()
         .safeAreaInset(edge: .bottom, spacing: 0) { controls }
         .animation(.smooth(duration: 0.3), value: index)
         .sensoryFeedback(.selection, trigger: pageTick)

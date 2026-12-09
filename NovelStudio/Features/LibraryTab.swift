@@ -266,7 +266,7 @@ struct BookDetailView: View {
         .background { AmbientBackground() }
         .navigationTitle(book.name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .detailScreen()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 SyncBadge(busy: refreshing)

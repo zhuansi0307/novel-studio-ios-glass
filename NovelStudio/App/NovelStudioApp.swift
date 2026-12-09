@@ -79,16 +79,29 @@ struct MainTabView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory {
-            RunningAccessory()
-        }
+        // 只在列表页、并且有 AI 在跑时显示；进了聊天、阅读器等内页就收起，不占地方
+        .modifier(RunningAccessoryHost(enabled: !store.runningChats.isEmpty && store.detailScreens == 0))
         .sheet(isPresented: $store.showNewChat) {
             NewChatSheet(preset: store.newChatPreset)
         }
     }
 }
 
-/// 标签栏上方的玻璃配件：有 AI 在跑时显示当前步骤和计时，否则一键新建聊天。
+/// 标签栏配件的开关。iOS 26.1 起可以按条件收起；26.0 只能常驻，那时没在跑就显示连接状态。
+struct RunningAccessoryHost: ViewModifier {
+    let enabled: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: enabled) { RunningAccessory() }
+        } else {
+            content.tabViewBottomAccessory { RunningAccessory() }
+        }
+    }
+}
+
+/// 标签栏上方的玻璃配件：有 AI 在跑时显示当前步骤和计时，点开进那个聊天。
 struct RunningAccessory: View {
     @Environment(StudioStore.self) private var store
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
@@ -129,29 +142,21 @@ struct RunningAccessory: View {
             }
             .buttonStyle(.plain)
         } else {
-            Button {
-                store.presentNewChat()
-            } label: {
-                HStack(spacing: 10) {
-                    ConnectionDot()
-                    Text(idleLabel)
-                        .font(.subheadline)
-                        .lineLimit(1)
-                        .contentTransition(.opacity)
-                    Spacer(minLength: 4)
-                    Image(systemName: "square.and.pencil")
-                        .font(.body.weight(.semibold))
-                }
-                .padding(.horizontal, 14)
-                .contentShape(Rectangle())
+            HStack(spacing: 10) {
+                ConnectionDot()
+                Text(idleLabel)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .contentTransition(.opacity)
+                Spacer(minLength: 4)
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 14)
         }
     }
 
     private var idleLabel: String {
         switch store.connection {
-        case .online: return "写作台空闲 · 点这里开新聊天"
+        case .online: return "写作台空闲"
         case .offline: return "离线 · 正在看本机缓存"
         default: return store.connectionLabel
         }

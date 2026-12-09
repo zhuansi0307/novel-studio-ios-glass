@@ -56,6 +56,8 @@ final class StudioStore {
     var showNewChat = false
     var newChatPreset: NewChatPreset? = nil
     var toast: String? = nil
+    /// 当前显示着的内页（聊天、阅读器、作品、文件）数量；大于 0 时收起标签栏配件。
+    var detailScreens = 0
     // 偏好
     var liveActivitiesEnabled: Bool {
         didSet {

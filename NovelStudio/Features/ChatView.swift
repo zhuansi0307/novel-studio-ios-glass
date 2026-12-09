@@ -40,7 +40,7 @@ struct ChatView: View {
         .background { AmbientBackground() }
         .navigationTitle(meta?.title ?? "聊天")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .detailScreen()
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { chatMenu }
         }
