@@ -141,7 +141,7 @@ struct SettingsView: View {
                     Button(role: .destructive) {
                         clearing = true
                         Task {
-                            await store.cache.clearAll()
+                            await store.clearAllCaches()
                             withAnimation { cacheBytes = 0 }
                             clearing = false
                             store.toast = "缓存已清除"
@@ -172,7 +172,7 @@ struct SettingsView: View {
             } message: {
                 Text("会同时清掉本机缓存。")
             }
-            .task { cacheBytes = await store.cache.diskUsage() }
+            .task { cacheBytes = await store.cacheUsage() }
         }
     }
 }

@@ -50,6 +50,7 @@ targets:
         NSSupportsLiveActivitiesFrequentUpdates: true
         UIBackgroundModes:
           - fetch
+          - audio
         BGTaskSchedulerPermittedIdentifiers:
           - com.norval.novelstudio.refresh
         NSAppTransportSecurity:

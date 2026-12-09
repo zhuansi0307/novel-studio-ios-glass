@@ -19,6 +19,9 @@ struct ReaderView: View {
     @State private var pageTick = 0
     @State private var paragraphs: [String] = []
     @State private var writingRule = false
+    @State private var narrator: Narrator? = nil
+    @State private var showNarration = false
+    @State private var narrationMap: [Int: Int] = [:]
     @AppStorage("reader.fontSize") private var fontSize: Double = 19
     @AppStorage("reader.serif") private var serif = true
     @Namespace private var ns
@@ -72,6 +75,10 @@ struct ReaderView: View {
                             .font(.system(size: fontSize, design: design))
                             .lineSpacing(fontSize * 0.55)
                             .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, highlighted.contains(i) ? 4 : 0)
+                            .background(highlighted.contains(i) ? Color.accentColor.opacity(0.13) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .animation(.smooth(duration: 0.3), value: highlighted.contains(i))
                             .readerColumn()
                             .id(i)
                     }
@@ -120,7 +127,14 @@ struct ReaderView: View {
         .navigationBarTitleDisplayMode(.inline)
         .detailScreen()
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            controls
+            VStack(spacing: 8) {
+                if showNarration, let narrator {
+                    NarrationPanel(narrator: narrator)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                controls
+            }
+            .animation(.bouncy(duration: 0.4), value: showNarration)
                 .background(alignment: .bottom) {
                     // 控制条下面的正文渐隐成纸色，玻璃按钮不和文字叠在一起
                     LinearGradient(colors: [ReaderPaper.color(scheme).opacity(0), ReaderPaper.color(scheme).opacity(0.94), ReaderPaper.color(scheme)],
@@ -133,6 +147,23 @@ struct ReaderView: View {
         .animation(.smooth(duration: 0.3), value: index)
         .sensoryFeedback(.selection, trigger: pageTick)
         .task(id: index) { await load() }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    toggleNarration()
+                } label: {
+                    Image(systemName: showNarration ? "headphones.circle.fill" : "headphones")
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                .accessibilityLabel("AI 朗读")
+            }
+        }
+        .onChange(of: narrator?.number) {
+            // 跟读：读到哪段，滚到哪段
+            guard let n = narrator, n.follow, n.playing || n.busy, let first = highlighted.min() else { return }
+            withAnimation(.smooth(duration: 0.5)) { topParagraph = max(0, first - 1) }
+        }
+        .onDisappear { narrator?.teardown() }
         .sheet(isPresented: $writingRule) {
             PolishRuleSheet(system: system)
         }
@@ -277,6 +308,68 @@ struct ReaderView: View {
         .animation(.smooth(duration: 0.25), value: serif)
     }
 
+    /// 正在朗读的段落（换算成本页的段落编号）。
+    private var highlighted: Set<Int> {
+        guard let range = narrator?.currentRange else { return [] }
+        return Set(range.compactMap { narrationMap[$0] })
+    }
+
+    /// 书的目录和章节文件名（朗读接口按这两个找章节）。
+    private var narrationTarget: (book: String, file: String)? {
+        guard let path = chapter?.path, !path.isEmpty else { return nil }
+        if let r = path.range(of: "/正文/") {
+            return (String(path[..<r.lowerBound]), String(path[r.upperBound...]))
+        }
+        let ns = path as NSString
+        return (ns.deletingLastPathComponent, ns.lastPathComponent)
+    }
+
+    private func toggleNarration() {
+        if showNarration {
+            narrator?.teardown()
+            narrator = nil
+            showNarration = false
+        } else {
+            showNarration = true
+            startNarrator()
+        }
+    }
+
+    private func startNarrator() {
+        narrator?.teardown()
+        guard let target = narrationTarget, let chapter else { narrator = nil; return }
+        let n = Narrator(store: store, system: system, book: target.book, file: target.file, title: chapter.displayTitle)
+        narrator = n
+        Task {
+            await n.load()
+            buildNarrationMap()
+        }
+    }
+
+    /// 朗读接口的段落和本页段落对上号（去掉标题符号、加粗、全角缩进后按顺序比对）。
+    private func buildNarrationMap() {
+        guard let n = narrator else { narrationMap = [:]; return }
+        func norm(_ s: String) -> String {
+            var t = s.trimmingCharacters(in: .whitespaces)
+            while t.hasPrefix("#") { t.removeFirst() }
+            t = t.replacingOccurrences(of: "**", with: "")
+            while t.hasPrefix("　") || t.hasPrefix(" ") { t.removeFirst() }
+            return t
+        }
+        let local = paragraphs.map(norm)
+        var map: [Int: Int] = [:]
+        var j = 0
+        for (i, p) in n.paragraphs.enumerated() {
+            let key = norm(p)
+            guard !key.isEmpty, j < local.count else { continue }
+            if let k = (j..<min(local.count, j + 4)).first(where: { local[$0] == key }) {
+                map[i] = k
+                j = k + 1
+            }
+        }
+        narrationMap = map
+    }
+
     private func go(_ i: Int) {
         pageTick += 1
         withAnimation(.smooth(duration: 0.3)) { index = i }
@@ -302,6 +395,7 @@ struct ReaderView: View {
             if cached == nil { errorText = error.localizedDescription }
             store.report(error, hasCache: cached != nil)
         }
+        if showNarration { startNarrator() } else { buildNarrationMap() }
         // 预读前后章，翻页不用等
         if let n = nextIndex { store.prefetchFile(system: system, path: chapters[n].path) }
         if let p = prevIndex { store.prefetchFile(system: system, path: chapters[p].path) }

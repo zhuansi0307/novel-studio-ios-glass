@@ -1249,6 +1249,87 @@ final class StudioStore {
         api.cache.remove(CacheKey.file(system, path))
     }
 
+    // MARK: - AI 朗读（/api/reader/*，同网页版阅读页）
+
+    func readerSettings() async throws -> JSON {
+        try await api.get("/api/reader/settings", cacheKey: "reader/settings")
+    }
+
+    func saveReaderKey(_ key: String) async throws {
+        try await api.call("PUT", "/api/reader/settings", body: ["apiKey": key.trimmingCharacters(in: .whitespacesAndNewlines)])
+    }
+
+    func readerChapter(system: String, book: String, file: String) async throws -> JSON {
+        try await api.get("/api/reader/chapter", query: ["system": system, "book": book, "file": file], timeout: 60)
+    }
+
+    func audioState(_ id: String) async throws -> JSON {
+        try await api.call("GET", "/api/reader/audio/state", query: ["id": id])
+    }
+
+    func synthesize(system: String, book: String, file: String, revision: String, index: Int, retry: Bool) async throws -> JSON {
+        try await api.call("POST", "/api/reader/synthesize", body: [
+            "system": system, "book": book, "file": file, "revision": revision, "index": index, "retry": retry,
+        ], timeout: 60)
+    }
+
+    func chapterAudio(system: String, book: String, file: String, revision: String, retry: Bool) async throws -> JSON {
+        try await api.call("POST", "/api/reader/chapter-audio", body: [
+            "system": system, "book": book, "file": file, "revision": revision, "retry": retry,
+        ], timeout: 60)
+    }
+
+    func inferCast(system: String, book: String, file: String, revision: String) async throws {
+        try await api.call("POST", "/api/reader/cast/infer", body: [
+            "system": system, "book": book, "file": file, "revision": revision,
+        ], timeout: 180)
+    }
+
+    func saveCast(system: String, book: String, file: String, revision: String,
+                  roles: [String: String], assignments: [String: String]) async throws {
+        try await api.call("PUT", "/api/reader/cast", body: [
+            "system": system, "book": book, "file": file, "revision": revision, "roles": roles, "assignments": assignments,
+        ], timeout: 60)
+    }
+
+    private nonisolated static var audioDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("StudioAudio", isDirectory: true)
+    }
+
+    /// 本机缓存总大小：接口缓存 + 朗读音频。
+    func cacheUsage() async -> Int {
+        let base = await cache.diskUsage()
+        let dir = Self.audioDirectory
+        let audio = await Task.detached(priority: .utility) { () -> Int in
+            let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+            return urls.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        }.value
+        return base + audio
+    }
+
+    func clearAllCaches() async {
+        await cache.clearAll()
+        let dir = Self.audioDirectory
+        _ = await Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: dir) }.value
+    }
+
+    /// 朗读音频下载到本机（Application Support/StudioAudio），同一段只下一次，断网也能重听。
+    func audioFile(_ id: String) async throws -> URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("StudioAudio", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent(id + ".wav")
+        if FileManager.default.fileExists(atPath: file.path) { return file }
+        let data = try await api.raw("GET", "/api/reader/audio", query: ["id": id], timeout: 600)
+        try data.write(to: file, options: .atomic)
+        var url = file
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+        return file
+    }
+
     // MARK: - 设置（和网页版共用服务器上的配置）
 
     func loadServerSettings() async throws -> JSON {
