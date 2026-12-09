@@ -13,6 +13,12 @@ struct ChatView: View {
     @State private var showRename = false
     @State private var renameText = ""
     @State private var confirmDelete = false
+    @State private var position = ScrollPosition(edge: .bottom)
+    @State private var nearBottom = true
+    @State private var unseen = 0
+    @State private var loadingOlder = false
+    @State private var finishedTick = 0
+    @State private var sendTick = 0
 
     private var detail: ChatDetail? { store.details[chatId] }
     private var meta: ChatMeta? { store.chats.first(where: { $0.id == chatId }) ?? detail?.meta }
@@ -21,11 +27,16 @@ struct ChatView: View {
         Group {
             if let detail {
                 content(detail)
+                    .transition(.opacity)
             } else {
-                ProgressView("加载中…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 14) {
+                    TypingDots()
+                    Text("正在载入聊天…").font(.footnote).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .animation(.smooth(duration: 0.25), value: detail == nil)
         .background { AmbientBackground() }
         .navigationTitle(meta?.title ?? "聊天")
         .navigationBarTitleDisplayMode(.inline)
@@ -34,6 +45,13 @@ struct ChatView: View {
             ToolbarItem(placement: .topBarTrailing) { chatMenu }
         }
         .task(id: chatId) { await store.loadChat(chatId) }
+        .onAppear { store.chatAppeared(chatId) }
+        .onDisappear { store.chatDisappeared(chatId) }
+        .onChange(of: meta?.running ?? false) { was, now in
+            if was && !now { finishedTick += 1 }
+        }
+        .sensoryFeedback(.success, trigger: finishedTick)
+        .sensoryFeedback(.impact(weight: .medium), trigger: sendTick)
         .alert("重命名聊天", isPresented: $showRename) {
             TextField("标题", text: $renameText)
             Button("取消", role: .cancel) {}
@@ -62,10 +80,12 @@ struct ChatView: View {
     private func content(_ d: ChatDetail) -> some View {
         let m = meta ?? d.meta
         let latestProposal = latestProposalId(d, meta: m)
-        ScrollViewReader { proxy in
-            ScrollView {
+        ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     ChatInfoStrip(meta: m)
+                    if d.olderCount > 0 {
+                        olderButton(d)
+                    }
                     if d.messages.isEmpty {
                         ContentUnavailableView {
                             Label(m.isDiscussion ? "聊聊剧情" : "开始吧", systemImage: m.isDiscussion ? "bubble.left.and.bubble.right" : "sparkles")
@@ -74,24 +94,53 @@ struct ChatView: View {
                         }
                         .padding(.top, 30)
                     }
-                    ForEach(d.messages) { message in
+                    ForEach(d.messages, id: \.stableId) { message in
                         MessageRow(message: message,
                                    canApply: message.id == latestProposal,
                                    onApply: { applyNote = ""; applyTarget = message })
-                            .id(message.id)
+                            .equatable()
+                            .id(message.stableId)
+                            .transition(.bubble)
                     }
-                    Color.clear.frame(height: 1).id("bottom")
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
                 .padding(.bottom, 10)
+                .animation(.smooth(duration: 0.35), value: d.messages.count)
             }
+            .scrollPosition($position)
             .defaultScrollAnchor(.bottom)
-            .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: d.messages.last?.id) { _, _ in
-                withAnimation(.smooth) { proxy.scrollTo("bottom", anchor: .bottom) }
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                geo.visibleRect.maxY >= geo.contentSize.height - 160
+            } action: { _, near in
+                nearBottom = near
+                if near { unseen = 0 }
             }
+            .onChange(of: d.messages.last?.stableId) { old, new in
+                // 末尾来了新消息（载入更早的消息只改开头，不算）
+                guard let new, new != old else { return }
+                let mine = d.messages.last?.role == "user"
+                if nearBottom || mine {
+                    withAnimation(.smooth(duration: 0.35)) { position.scrollTo(edge: .bottom) }
+                } else if old != nil {
+                    unseen += 1
+                }
+            }
+            .onChange(of: d.messages.last?.text.count ?? 0) {
+                // AI 正在输出：贴着底部时跟着往下滚；往上翻着看时不打扰
+                if nearBottom { position.scrollTo(edge: .bottom) }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !nearBottom {
+                    jumpButton
+                        .padding(.trailing, 16)
+                        .padding(.bottom, 8)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
+            }
+            .animation(.bouncy(duration: 0.35), value: nearBottom)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Composer(
                     text: $draft,
@@ -104,7 +153,61 @@ struct ChatView: View {
                     onStop: { Task { await store.stop(chatId) } }
                 )
             }
+    }
+
+    /// 回到最新：玻璃圆钮，有新消息时带数字。
+    private var jumpButton: some View {
+        Button {
+            withAnimation(.smooth(duration: 0.4)) { position.scrollTo(edge: .bottom) }
+            unseen = 0
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 15, weight: .bold))
+                    .symbolEffect(.bounce, value: unseen)
+                if unseen > 0 {
+                    Text("\(unseen)")
+                        .font(.footnote.weight(.bold).monospacedDigit())
+                        .contentTransition(.numericText(value: Double(unseen)))
+                }
+            }
+            .padding(.horizontal, unseen > 0 ? 14 : 0)
+            .frame(minWidth: 44, minHeight: 44)
         }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .animation(.bouncy, value: unseen)
+        .accessibilityLabel(unseen > 0 ? "回到最新，\(unseen) 条新消息" : "回到最新")
+    }
+
+    /// 增量加载只拿了最后几十条：顶部给个按钮拉全部。
+    private func olderButton(_ d: ChatDetail) -> some View {
+        Button {
+            guard !loadingOlder else { return }
+            loadingOlder = true
+            let anchor = d.messages.first?.stableId
+            Task {
+                await store.loadChat(chatId, full: true)
+                loadingOlder = false
+                if let anchor { position.scrollTo(id: anchor, anchor: .top) }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if loadingOlder {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "clock.arrow.circlepath")
+                }
+                Text(loadingOlder ? "正在载入…" : "载入更早的 \(d.olderCount) 条消息")
+            }
+            .font(.footnote.weight(.medium))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .frame(maxWidth: .infinity)
+        .disabled(loadingOlder)
     }
 
     /// 讨论模式下最新一条可应用的建议。
@@ -120,6 +223,7 @@ struct ChatView: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !sending else { return }
         sending = true
+        sendTick += 1
         let saved = draft
         draft = ""
         Task {

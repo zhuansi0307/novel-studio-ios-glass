@@ -60,6 +60,8 @@ extension StudioStore {
             lastAssistant[detail.meta.id] = last.trimmed
         }
         connection = .online
+        bootstrapFresh = true
+        lastSync = Date()
         isLoggedIn = true
         syncAllActivities()
         if ProcessInfo.processInfo.arguments.contains("-demoChat") {

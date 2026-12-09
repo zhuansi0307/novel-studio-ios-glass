@@ -9,21 +9,30 @@ struct APIError: LocalizedError {
 }
 
 /// 写作台服务器接口（server.js）。登录得到 nst 令牌后，每个请求手动带 Cookie。
+/// GET 请求：同一地址同时只发一个（后来的直接等前一个的结果），成功的回应顺手写进本地缓存。
 final class APIClient: @unchecked Sendable {
     var baseURL: URL?
     var token: String?
+    let cache = ResponseCache.shared
     private let session: URLSession
+    private let lock = NSLock()
+    private var inflight: [String: Task<Data, Error>] = [:]
 
     init() {
         let config = URLSessionConfiguration.default
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
         config.httpCookieStorage = nil
+        // 缓存由 ResponseCache 自己管；系统 URLCache 不认 no-store，留着只会占空间
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 900
         config.waitsForConnectivity = false
+        // 长轮询占一条连接，其余请求并发走别的连接；连接保持复用，省掉跨境 TLS 握手
+        config.httpMaximumConnectionsPerHost = 8
+        config.httpShouldUsePipelining = false
+        config.networkServiceType = .responsiveData
         session = URLSession(configuration: config)
     }
 
@@ -41,9 +50,9 @@ final class APIClient: @unchecked Sendable {
         return url
     }
 
-    @discardableResult
-    func call(_ method: String, _ path: String, query: [String: String] = [:],
-              body: [String: Any]? = nil, timeout: TimeInterval = 45) async throws -> JSON {
+    /// 发请求，返回原始字节；非 2xx 抛 APIError。
+    func raw(_ method: String, _ path: String, query: [String: String] = [:],
+             body: [String: Any]? = nil, timeout: TimeInterval = 45) async throws -> Data {
         var request = URLRequest(url: try makeURL(path, query: query))
         request.httpMethod = method
         request.timeoutInterval = timeout
@@ -55,15 +64,46 @@ final class APIClient: @unchecked Sendable {
         }
         let (data, response) = try await session.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        let json = (try? JSON.parse(data)) ?? .null
         guard (200..<300).contains(status) else {
+            let json = (try? JSON.parse(data)) ?? .null
             var message = json["error"].string
             if message == nil, let text = String(data: data, encoding: .utf8), !text.isEmpty, text.count < 300, !text.contains("<") {
                 message = text
             }
             throw APIError(status: status, message: message ?? "请求失败（HTTP \(status)）")
         }
-        return json
+        return data
+    }
+
+    @discardableResult
+    func call(_ method: String, _ path: String, query: [String: String] = [:],
+              body: [String: Any]? = nil, timeout: TimeInterval = 45) async throws -> JSON {
+        let data = try await raw(method, path, query: query, body: body, timeout: timeout)
+        return (try? JSON.parse(data)) ?? .null
+    }
+
+    /// GET：合并同时发出的相同请求；给了 cacheKey 就把成功的回应存进缓存。
+    func get(_ path: String, query: [String: String] = [:], cacheKey: String? = nil,
+             timeout: TimeInterval = 45) async throws -> JSON {
+        let key = try makeURL(path, query: query).absoluteString
+        let task: Task<Data, Error> = lock.withLock {
+            if let existing = inflight[key] { return existing }
+            let created = Task<Data, Error> {
+                try await self.raw("GET", path, query: query, timeout: timeout)
+            }
+            inflight[key] = created
+            return created
+        }
+        let data: Data
+        do {
+            data = try await task.value
+        } catch {
+            lock.withLock { if inflight[key] == task { inflight[key] = nil } }
+            throw error
+        }
+        lock.withLock { if inflight[key] == task { inflight[key] = nil } }
+        if let cacheKey { cache.store(cacheKey, data) }
+        return (try? JSON.parse(data)) ?? .null
     }
 
     /// 返回 nst 令牌。

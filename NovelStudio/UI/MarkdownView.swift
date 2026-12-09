@@ -16,6 +16,8 @@ struct MarkdownBlock: Identifiable, Hashable {
     let id: Int
     let kind: Kind
     let text: String
+    /// 解析时就把行内样式算好，渲染时不再重复解析。
+    let styled: AttributedString
 
     static func inline(_ s: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
@@ -30,7 +32,12 @@ struct MarkdownBlock: Identifiable, Hashable {
         var code: [String]?
 
         func add(_ kind: Kind, _ text: String) {
-            blocks.append(MarkdownBlock(id: blocks.count, kind: kind, text: text))
+            let styled: AttributedString
+            switch kind {
+            case .code, .rule, .table: styled = AttributedString()
+            default: styled = MarkdownBlock.inline(text)
+            }
+            blocks.append(MarkdownBlock(id: blocks.count, kind: kind, text: text, styled: styled))
         }
         func flush() {
             if !paragraph.isEmpty { add(.paragraph, paragraph.joined(separator: "\n")); paragraph = [] }
@@ -142,12 +149,34 @@ struct MarkdownBlock: Identifiable, Hashable {
     }
 }
 
-struct MarkdownView: View {
+/// 解析结果缓存：同一段文字只解析一次。聊天里 AI 每秒推一次新内容，只有正在写的那条会重新解析。
+final class MarkdownCache: @unchecked Sendable {
+    static let shared = MarkdownCache()
+    private final class Box {
+        let blocks: [MarkdownBlock]
+        init(_ blocks: [MarkdownBlock]) { self.blocks = blocks }
+    }
+    private let cache = NSCache<NSString, Box>()
+
+    init() { cache.countLimit = 400 }
+
+    func blocks(_ text: String) -> [MarkdownBlock] {
+        let key = text as NSString
+        if let hit = cache.object(forKey: key) { return hit.blocks }
+        let blocks = MarkdownBlock.parse(text)
+        cache.setObject(Box(blocks), forKey: key)
+        return blocks
+    }
+}
+
+struct MarkdownView: View, Equatable {
     let text: String
     var baseFont: Font = .body
 
+    static func == (a: MarkdownView, b: MarkdownView) -> Bool { a.text == b.text && a.baseFont == b.baseFont }
+
     var body: some View {
-        let blocks = MarkdownBlock.parse(text)
+        let blocks = MarkdownCache.shared.blocks(text)
         VStack(alignment: .leading, spacing: 10) {
             ForEach(blocks) { block in
                 blockView(block)
@@ -160,30 +189,30 @@ struct MarkdownView: View {
     private func blockView(_ b: MarkdownBlock) -> some View {
         switch b.kind {
         case .heading(let level):
-            Text(MarkdownBlock.inline(b.text))
+            Text(b.styled)
                 .font(level <= 1 ? .title2.bold() : (level == 2 ? .title3.bold() : .headline))
                 .padding(.top, 4)
         case .paragraph:
-            Text(MarkdownBlock.inline(b.text))
+            Text(b.styled)
                 .font(baseFont)
                 .lineSpacing(5)
                 .fixedSize(horizontal: false, vertical: true)
         case .bullet(let level):
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("•").foregroundStyle(.secondary)
-                Text(MarkdownBlock.inline(b.text)).font(baseFont).lineSpacing(4)
+                Text(b.styled).font(baseFont).lineSpacing(4)
             }
             .padding(.leading, CGFloat(level) * 16)
         case .ordered(let marker, let level):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(marker).monospacedDigit().foregroundStyle(.secondary)
-                Text(MarkdownBlock.inline(b.text)).font(baseFont).lineSpacing(4)
+                Text(b.styled).font(baseFont).lineSpacing(4)
             }
             .padding(.leading, CGFloat(level) * 16)
         case .quote:
             HStack(alignment: .top, spacing: 10) {
                 RoundedRectangle(cornerRadius: 2).fill(.tint).frame(width: 3)
-                Text(MarkdownBlock.inline(b.text)).font(baseFont).foregroundStyle(.secondary).lineSpacing(4)
+                Text(b.styled).font(baseFont).foregroundStyle(.secondary).lineSpacing(4)
             }
             .fixedSize(horizontal: false, vertical: true)
         case .code:

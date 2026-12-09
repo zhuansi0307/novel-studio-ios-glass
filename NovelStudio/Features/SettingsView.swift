@@ -5,7 +5,10 @@ struct SettingsView: View {
     @Environment(StudioStore.self) private var store
     @AppStorage("reader.fontSize") private var fontSize: Double = 19
     @AppStorage("reader.serif") private var serif = true
+    @AppStorage("pref.liveBackground") private var liveBackground = true
     @State private var confirmLogout = false
+    @State private var cacheBytes: Int? = nil
+    @State private var clearing = false
 
     private var appVersion: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
@@ -85,6 +88,42 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle(isOn: $liveBackground) {
+                        Label("流动背景", systemImage: "drop.halffull")
+                    }
+                    Toggle(isOn: $store.prefetchEnabled) {
+                        Label("启动时预载最近聊天", systemImage: "bolt.horizontal")
+                    }
+                    LabeledContent {
+                        if let cacheBytes {
+                            Text(Fmt.bytes(cacheBytes))
+                                .monospacedDigit()
+                                .contentTransition(.numericText(value: Double(cacheBytes)))
+                        } else {
+                            ProgressView().controlSize(.small)
+                        }
+                    } label: {
+                        Label("本机缓存", systemImage: "internaldrive")
+                    }
+                    Button(role: .destructive) {
+                        clearing = true
+                        Task {
+                            await store.cache.clearAll()
+                            withAnimation { cacheBytes = 0 }
+                            clearing = false
+                            store.toast = "缓存已清除"
+                        }
+                    } label: {
+                        Label(clearing ? "正在清除…" : "清除缓存", systemImage: "trash")
+                    }
+                    .disabled(clearing)
+                } header: {
+                    Text("缓存与动效")
+                } footer: {
+                    Text("聊天记录、书架、章节和文件会存在本机：打开先显示缓存，后台再同步最新内容，断网也能看。缓存超过 300 MB 时自动清理最旧的部分。流动背景在系统开启「减弱动态效果」时自动静止。")
+                }
+
+                Section {
                     Button("退出登录", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
                         confirmLogout = true
                     }
@@ -97,7 +136,10 @@ struct SettingsView: View {
             .navigationTitle("设置")
             .confirmationDialog("退出登录？", isPresented: $confirmLogout, titleVisibility: .visible) {
                 Button("退出", role: .destructive) { store.logout() }
+            } message: {
+                Text("会同时清掉本机缓存。")
             }
+            .task { cacheBytes = await store.cache.diskUsage() }
         }
     }
 }
@@ -167,11 +209,13 @@ struct SearchTab: View {
             .searchable(text: $query, prompt: "聊天标题、作品名")
             .navigationDestination(for: Route.self) { RouteView(route: $0) }
             .task {
+                // 先用缓存的书架，搜索立刻可用
+                books = store.systems.flatMap { store.cachedBooks($0.id) ?? [] }
                 var all: [Book] = []
                 for system in store.systems {
                     if let list = try? await store.loadBooks(system.id) { all += list }
                 }
-                books = all
+                if !all.isEmpty { books = all }
             }
         }
     }

@@ -17,6 +17,11 @@ struct LoginView: View {
                 VStack(spacing: 28) {
                     Spacer(minLength: 70)
                     AppGlyph(size: 96)
+                        .phaseAnimator([false, true]) { glyph, up in
+                            glyph
+                                .offset(y: up ? -6 : 4)
+                                .rotationEffect(.degrees(up ? 2 : -2))
+                        } animation: { _ in .easeInOut(duration: 2.6) }
                     VStack(spacing: 6) {
                         Text("写作台")
                             .font(.largeTitle.bold())

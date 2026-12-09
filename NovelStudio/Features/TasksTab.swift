@@ -8,11 +8,15 @@ struct TasksTab: View {
     @State private var loaded = false
     @State private var path: [Route] = []
     @State private var showNew = false
+    @State private var shownFilter: String? = nil
+    @State private var refreshing = false
+    @Namespace private var zoom
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(spacing: 12) {
+                    CacheBanner()
                     SystemFilterBar(selection: $filter, systems: store.systems)
                         .padding(.bottom, 4)
                     if loaded && tasks.isEmpty {
@@ -23,13 +27,16 @@ struct TasksTab: View {
                         }
                         .padding(.top, 40)
                     } else if !loaded {
-                        ProgressView().padding(.top, 60)
+                        ShelfPlaceholder()
                     }
                     ForEach(tasks) { task in
                         NavigationLink(value: Route.chat(task.id)) {
                             TaskCard(task: task)
+                                .matchedTransitionSource(id: "chat-" + task.id, in: zoom)
                         }
                         .buttonStyle(.plain)
+                        .cardScrollEffect()
+                        .transition(AnyTransition.opacity.combined(with: .scale(scale: 0.96)))
                         .contextMenu {
                             if task.status == "queued" {
                                 Button("取消排队", systemImage: "xmark.circle") {
@@ -46,10 +53,15 @@ struct TasksTab: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
+                .animation(.smooth(duration: 0.35), value: tasks.map(\.id))
+                .animation(.smooth(duration: 0.35), value: store.showingCache)
             }
             .background { AmbientBackground() }
             .navigationTitle("任务")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    SyncBadge(busy: refreshing)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showNew = true
@@ -61,7 +73,16 @@ struct TasksTab: View {
             }
             .refreshable { await reload() }
             .task(id: "\(filter)|\(store.tasksVersion)") {
-                if loaded { try? await Task.sleep(for: .milliseconds(500)) }
+                if shownFilter != filter {
+                    let cached = store.cachedTasks(system: filter.isEmpty ? nil : filter)
+                    withAnimation(.smooth(duration: 0.3)) {
+                        tasks = cached ?? []
+                        loaded = cached != nil
+                    }
+                    shownFilter = filter
+                } else if loaded {
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
                 if Task.isCancelled { return }
                 await reload()
             }
@@ -72,7 +93,7 @@ struct TasksTab: View {
                     if tasks.contains(where: { $0.status == "running" }) { await reload() }
                 }
             }
-            .navigationDestination(for: Route.self) { RouteView(route: $0) }
+            .navigationDestination(for: Route.self) { RouteView(route: $0, zoom: zoom) }
             .sheet(isPresented: $showNew) {
                 NewTaskSheet(initialSystem: filter.isEmpty ? "webnovel" : filter, defaultModel: store.defaultModel, defaultEffort: store.defaultEffort)
             }
@@ -80,12 +101,15 @@ struct TasksTab: View {
     }
 
     private func reload() async {
+        refreshing = true
         do {
-            tasks = try await store.loadTasks(system: filter.isEmpty ? nil : filter)
+            let list = try await store.loadTasks(system: filter.isEmpty ? nil : filter)
+            withAnimation(.smooth(duration: 0.35)) { tasks = list }
         } catch {
-            store.report(error)
+            store.report(error, hasCache: loaded)
         }
         loaded = true
+        refreshing = false
     }
 }
 
@@ -133,6 +157,7 @@ struct TaskCard: View {
         .padding(14)
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .runningGlow(task.status == "running", color: SystemStyle.color(task.meta.system))
     }
 
     @ViewBuilder
@@ -326,7 +351,8 @@ struct NewTaskSheet: View {
     }
 
     private func loadOptions() async {
-        books = (try? await store.loadBooks(system)) ?? []
+        books = store.cachedBooks(system) ?? []
+        if let fresh = try? await store.loadBooks(system) { books = fresh }
         if system == "ohstory" {
             uploads = (try? await store.listFiles(system: "ohstory", path: "待拆")) ?? []
         } else {

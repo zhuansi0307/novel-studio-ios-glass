@@ -45,6 +45,10 @@ final class StudioStore {
     var lastAssistant: [String: ChatMessage] = [:]
     var booksVersion: [String: Int] = [:]
     var tasksVersion = 0
+    /// 这次启动后有没有从服务器拿到过最新的 bootstrap（没有时界面显示的是缓存）。
+    var bootstrapFresh = false
+    /// 上次和服务器同步成功的时间。
+    var lastSync: Date? = nil
 
     // 界面
     var selectedTab: AppTab = .chats
@@ -71,27 +75,48 @@ final class StudioStore {
     var defaultEffort: String {
         didSet { UserDefaults.standard.set(defaultEffort, forKey: "pref.effort") }
     }
+    /// 启动后在后台预载最近几个聊天，点开就是最新的。
+    var prefetchEnabled: Bool {
+        didSet { UserDefaults.standard.set(prefetchEnabled, forKey: "pref.prefetch") }
+    }
 
     @ObservationIgnored private var seq = 0
     @ObservationIgnored private var epoch = ""
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var bgTask: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored private(set) var isActive = true
+    @ObservationIgnored private var persistIds: Set<String> = []
+    @ObservationIgnored private var persistTask: Task<Void, Never>?
+    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    /// 当前屏幕上开着的聊天（断线重连后只刷新这些）。
+    @ObservationIgnored private var visibleChats: [String: Int] = [:]
+    var cache: ResponseCache { api.cache }
     /// 调试构建的离线演示模式（不发任何网络请求）。
     @ObservationIgnored var demoMode = false
 
     init() {
         let d = UserDefaults.standard
-        d.register(defaults: ["pref.liveActivities": true, "pref.notify": true, "pref.model": "opus", "pref.effort": ""])
+        d.register(defaults: ["pref.liveActivities": true, "pref.notify": true, "pref.model": "opus", "pref.effort": "",
+                              "pref.prefetch": true, "pref.liveBackground": true])
         serverText = StudioCredentials.serverString ?? ""
         liveActivitiesEnabled = d.bool(forKey: "pref.liveActivities")
         notifyEnabled = d.bool(forKey: "pref.notify")
         defaultModel = d.string(forKey: "pref.model") ?? "opus"
         defaultEffort = d.string(forKey: "pref.effort") ?? ""
+        prefetchEnabled = d.bool(forKey: "pref.prefetch")
         let token = StudioCredentials.token
         isLoggedIn = token != nil && StudioCredentials.server != nil
         api.baseURL = StudioCredentials.server
         api.token = token
+        api.cache.setScope(StudioCredentials.serverString)
+        // 先摆出上次的书架和聊天列表，网络回来再换成最新的
+        if isLoggedIn, let j = api.cache.json(CacheKey.bootstrap), !j["chats"].isNull {
+            let b = Bootstrap(json: j)
+            bootstrap = b
+            chats = b.chats.sorted { $0.updated > $1.updated }
+            lastSync = api.cache.updatedAt(CacheKey.bootstrap)
+        }
+        api.cache.trim()
     }
 
     // MARK: - 派生数据
@@ -124,6 +149,13 @@ final class StudioStore {
         case .online: return "已连接"
         case .offline(let message): return "连接中断：" + message
         }
+    }
+
+    /// 界面上显示的是缓存而不是最新内容。
+    var showingCache: Bool {
+        guard bootstrap != nil else { return false }
+        if case .offline = connection { return true }
+        return !bootstrapFresh
     }
 
     func system(_ id: String) -> StudioSystem? { systems.first { $0.id == id } }
@@ -175,6 +207,7 @@ final class StudioStore {
         api.baseURL = url
         api.token = nil
         let token = try await api.login(password: password)
+        api.cache.setScope(normalized)
         StudioCredentials.save(server: normalized, token: token)
         api.token = token
         serverText = normalized
@@ -183,10 +216,20 @@ final class StudioStore {
         await start()
     }
 
-    func logout() {
+    func logout(clearCache: Bool = true) {
         demoMode = false
         pollTask?.cancel()
         pollTask = nil
+        prefetchTask?.cancel()
+        persistTask?.cancel()
+        persistTask = nil
+        persistIds = []
+        bootstrapFresh = false
+        lastSync = nil
+        if clearCache {
+            let cache = api.cache
+            Task { await cache.clearAll() }
+        }
         StudioCredentials.clearToken()
         api.token = nil
         isLoggedIn = false
@@ -201,7 +244,7 @@ final class StudioStore {
     }
 
     private func expire() {
-        logout()
+        logout(clearCache: false)
         toast = "登录已过期，请重新登录"
     }
 
@@ -215,13 +258,17 @@ final class StudioStore {
     func reloadBootstrap() async {
         if connection != .online { connection = .connecting }
         do {
-            let b = Bootstrap(json: try await api.call("GET", "/api/bootstrap"))
+            let b = Bootstrap(json: try await api.get("/api/bootstrap", cacheKey: CacheKey.bootstrap))
             bootstrap = b
             seq = b.seq
             epoch = b.epoch
-            chats = sortChats(b.chats)
+            withAnimation(.smooth(duration: 0.35)) { chats = sortChats(b.chats) }
+            bootstrapFresh = true
+            lastSync = Date()
             connection = .online
-            for id in details.keys { await loadChat(id) }
+            // 只刷新屏幕上开着的聊天；其他的等点开时再增量拉
+            for id in visibleChats.keys { await loadChat(id, silent: true) }
+            schedulePrefetch()
         } catch {
             handleBackground(error)
         }
@@ -231,6 +278,15 @@ final class StudioStore {
         if let e = error as? APIError, e.isUnauthorized { expire(); return }
         if (error as? URLError)?.code == .cancelled || error is CancellationError { return }
         toast = error.localizedDescription
+    }
+
+    /// 页面上已经有缓存时：网络问题只标记离线，不弹提示；服务器报错照常提示。
+    func report(_ error: Error, hasCache: Bool) {
+        if hasCache, !(error is APIError) {
+            handleBackground(error)
+        } else {
+            report(error)
+        }
     }
 
     private func handleBackground(_ error: Error) {
@@ -255,9 +311,9 @@ final class StudioStore {
         var delay: Double = 1
         while !Task.isCancelled && isLoggedIn {
             do {
-                if bootstrap == nil {
+                if !bootstrapFresh {
                     await reloadBootstrap()
-                    if bootstrap == nil { throw APIError(status: 0, message: "连不上写作台") }
+                    if !bootstrapFresh { throw APIError(status: 0, message: "连不上写作台") }
                 }
                 let j = try await api.call("GET", "/api/poll", query: ["since": String(seq), "epoch": epoch], timeout: 35)
                 if Task.isCancelled { return }
@@ -297,6 +353,7 @@ final class StudioStore {
             }
         case "gone":
             let id = data["id"].str
+            api.cache.remove(CacheKey.chat(id))
             chats.removeAll { $0.id == id }
             details[id] = nil
             lastAssistant[id] = nil
@@ -324,6 +381,7 @@ final class StudioStore {
         if var d = details[meta.id] {
             d.meta = merged
             details[meta.id] = d
+            persistChat(meta.id)
         }
         if merged.isTask || old?.isTask == true { tasksVersion += 1 }
         if fromEvent, let old, old.running, !merged.running { runFinished(merged) }
@@ -343,6 +401,7 @@ final class StudioStore {
                 d.messages.append(message)
             }
             details[chatId] = d
+            persistChat(chatId)
         }
         if let meta = chats.first(where: { $0.id == chatId }) { syncActivity(for: meta) }
     }
@@ -418,6 +477,8 @@ final class StudioStore {
             }
         case .background:
             isActive = false
+            flushPersist()
+            persistBootstrap()
             beginBackgroundTask()
             scheduleAppRefresh()
         default:
@@ -492,14 +553,67 @@ final class StudioStore {
         (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
     }
 
+    /// 一次只拉最后这么多条；缓存里有更早的就拼起来。
+    static let chatTail = 40
+
     func fetchChat(_ id: String) async throws -> ChatDetail {
-        ChatDetail(json: try await api.call("GET", "/api/chats/\(id)")["chat"])
+        ChatDetail(json: try await api.get("/api/chats/\(id)", query: ["tail": String(Self.chatTail)])["chat"])
     }
 
-    func loadChat(_ id: String) async {
+    func chatAppeared(_ id: String) { visibleChats[id, default: 0] += 1 }
+
+    func chatDisappeared(_ id: String) {
+        let n = (visibleChats[id] ?? 1) - 1
+        visibleChats[id] = n > 0 ? n : nil
+        flushPersist()
+    }
+
+    /// 从磁盘缓存读聊天记录（后台线程解析，大聊天几百 KB 也不卡界面）。
+    func restoreChat(_ id: String) async {
+        guard details[id] == nil else { return }
+        let key = CacheKey.chat(id)
+        let cached = await Task.detached(priority: .userInitiated) { () -> ChatDetail? in
+            guard let j = ResponseCache.shared.json(key), !j["id"].str.isEmpty else { return nil }
+            return ChatDetail(json: j)
+        }.value
+        guard details[id] == nil, let cached else { return }
+        details[id] = cached
+        if let last = cached.messages.last(where: { $0.role == "assistant" }), lastAssistant[id] == nil {
+            lastAssistant[id] = last.trimmed
+        }
+    }
+
+    /// 打开聊天：先摆缓存，再问服务器。没变化时服务器只回几百字节；变了就只拉最后 40 条，和缓存拼起来。
+    /// full = true 时拉全部（「载入更早的消息」）。
+    func loadChat(_ id: String, full: Bool = false, silent: Bool = false) async {
         guard !demoMode else { return }
+        await restoreChat(id)
+        let base = details[id]
+        var query: [String: String] = [:]
+        if !full {
+            query["tail"] = String(Self.chatTail)
+            if let base, !base.meta.running, base.meta.updated > 0, !base.messages.isEmpty {
+                query["since"] = JSON.number(base.meta.updated).str
+            }
+        }
         do {
-            var d = try await fetchChat(id)
+            let j = try await api.get("/api/chats/\(id)", query: query, timeout: 60)
+            var d = ChatDetail(json: j["chat"])
+            guard !d.meta.id.isEmpty else { return }
+            let current = details[id] ?? base
+            if j["unchanged"].bool, let current {
+                d.messages = current.messages
+                d.olderCount = current.olderCount
+            } else if j["total"].int != nil, let offset = j["offset"].int, offset > 0 {
+                d.olderCount = offset
+                if let current, let first = d.messages.first,
+                   let k = current.messages.firstIndex(where: { $0.id == first.id }),
+                   current.olderCount + k == offset {
+                    // 缓存和服务器对得上：缓存里更早的部分 + 服务器的最后几十条
+                    d.messages = Array(current.messages[..<k].filter { !$0.pending }) + d.messages
+                    d.olderCount = current.olderCount
+                }
+            }
             if let old = details[id] {
                 let pending = old.messages.filter { p in p.pending && !d.messages.contains { $0.requestId == p.requestId } }
                 d.messages += pending
@@ -510,19 +624,101 @@ final class StudioStore {
                 lastAssistant[id] = last.trimmed
                 if let meta = chats.first(where: { $0.id == id }) { syncActivity(for: meta) }
             }
+            persistChat(id, soon: true)
         } catch {
-            if let e = error as? APIError, e.status == 404 {
-                chats.removeAll { $0.id == id }
-                details[id] = nil
+            if let e = error as? APIError {
+                if e.isUnauthorized { expire(); return }
+                if e.status == 404 {
+                    chats.removeAll { $0.id == id }
+                    details[id] = nil
+                    api.cache.remove(CacheKey.chat(id))
+                }
+                if !silent { report(error) }
+            } else if silent || details[id] != nil {
+                // 网络问题但有缓存可看：只标记离线，不弹错误
+                handleBackground(error)
+            } else {
+                report(error)
             }
-            report(error)
+        }
+    }
+
+    // MARK: - 缓存落盘
+
+    /// 聊天有变化：攒两秒一起写盘（AI 输出时每秒都在变）。
+    private func persistChat(_ id: String, soon: Bool = false) {
+        guard !demoMode else { return }
+        persistIds.insert(id)
+        if soon {
+            flushPersist()
+            return
+        }
+        guard persistTask == nil else { return }
+        persistTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2.5))
+            guard !Task.isCancelled, let self else { return }
+            self.persistTask = nil
+            self.flushPersist()
+        }
+    }
+
+    func flushPersist() {
+        persistTask?.cancel()
+        persistTask = nil
+        let ids = persistIds
+        persistIds = []
+        for id in ids {
+            guard let d = details[id] else { continue }
+            let key = CacheKey.chat(id)
+            Task.detached(priority: .utility) {
+                if let data = d.encoded() { ResponseCache.shared.store(key, data) }
+            }
+        }
+    }
+
+    /// 把当前的聊天列表写回 bootstrap 缓存，下次启动直接是最新的样子。
+    func persistBootstrap() {
+        guard !demoMode, bootstrapFresh else { return }
+        let list = JSON(any: chats.map(\.dict))
+        Task.detached(priority: .utility) {
+            let cache = ResponseCache.shared
+            guard let j = cache.json(CacheKey.bootstrap) else { return }
+            cache.store(CacheKey.bootstrap, json: j.setting("chats", list))
+        }
+    }
+
+    // MARK: - 预载
+
+    private func schedulePrefetch() {
+        guard prefetchEnabled, !demoMode else { return }
+        prefetchTask?.cancel()
+        prefetchTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled else { return }
+            await self?.prefetch()
+        }
+    }
+
+    /// 后台把最近的几个聊天和两边的书架拉到本地。没变化的聊天服务器只回几百字节。
+    private func prefetch() async {
+        let recent = chats.filter { !$0.isTask || $0.running }.sorted { $0.updated > $1.updated }.prefix(6)
+        for meta in recent {
+            if Task.isCancelled || !isActive { return }
+            if let d = details[meta.id], d.meta.updated == meta.updated, !meta.running { continue }
+            await loadChat(meta.id, silent: true)
+        }
+        for system in systems {
+            if Task.isCancelled { return }
+            _ = try? await loadBooks(system.id)
         }
     }
 
     func send(text: String, to chatId: String) async throws {
         guard let d = details[chatId] else { return }
         let rid = Self.requestId()
-        details[chatId]?.messages.append(ChatMessage(localUser: text, requestId: rid))
+        withAnimation(.smooth(duration: 0.3)) {
+            details[chatId]?.messages.append(ChatMessage(localUser: text, requestId: rid))
+        }
         do {
             let j = try await api.call("POST", "/api/chats/\(chatId)/send",
                                        body: ["text": text, "mode": d.meta.mode, "requestId": rid], timeout: 60)
@@ -545,6 +741,7 @@ final class StudioStore {
         details[d.meta.id] = d
         if let last = d.messages.last(where: { $0.role == "assistant" }) { lastAssistant[d.meta.id] = last.trimmed }
         upsertMeta(d.meta, fromEvent: false)
+        persistChat(d.meta.id, soon: true)
         return d.meta.id
     }
 
@@ -575,7 +772,8 @@ final class StudioStore {
     func delete(_ id: String) async -> Bool {
         do {
             try await api.call("DELETE", "/api/chats/\(id)")
-            chats.removeAll { $0.id == id }
+            api.cache.remove(CacheKey.chat(id))
+            withAnimation(.smooth) { chats.removeAll { $0.id == id } }
             details[id] = nil
             lastAssistant[id] = nil
             chatsPath.removeAll { $0 == .chat(id) }
@@ -604,10 +802,16 @@ final class StudioStore {
 
     // MARK: - 任务
 
+    func cachedTasks(system: String?) -> [TaskItem]? {
+        let key = CacheKey.tasks(system?.isEmpty == false ? system : nil)
+        return cache.json(key).map { $0["tasks"].array.map(TaskItem.init(json:)) }
+    }
+
     func loadTasks(system: String?) async throws -> [TaskItem] {
         var query: [String: String] = [:]
         if let system, !system.isEmpty { query["system"] = system }
-        return try await api.call("GET", "/api/tasks", query: query)["tasks"].array.map(TaskItem.init(json:))
+        let key = CacheKey.tasks(system?.isEmpty == false ? system : nil)
+        return try await api.get("/api/tasks", query: query, cacheKey: key)["tasks"].array.map(TaskItem.init(json:))
     }
 
     func createTask(system: String, type: String, params: [String: String], model: String, effort: String) async throws -> (id: String, position: Int) {
@@ -622,29 +826,65 @@ final class StudioStore {
 
     // MARK: - 作品与文件
 
+    func cachedBooks(_ system: String) -> [Book]? {
+        cache.json(CacheKey.books(system)).map { $0["books"].array.map { Book(system: system, json: $0) } }
+    }
+
     func loadBooks(_ system: String) async throws -> [Book] {
-        try await api.call("GET", "/api/books", query: ["system": system])["books"].array.map { Book(system: system, json: $0) }
+        try await api.get("/api/books", query: ["system": system], cacheKey: CacheKey.books(system))["books"].array
+            .map { Book(system: system, json: $0) }
+    }
+
+    func cachedChapters(system: String, book: String) -> [Chapter]? {
+        cache.json(CacheKey.chapters(system, book)).map { $0["chapters"].array.map(Chapter.init(json:)) }
     }
 
     func loadChapters(system: String, book: String) async throws -> [Chapter] {
-        try await api.call("GET", "/api/chapters", query: ["system": system, "book": book])["chapters"].array.map(Chapter.init(json:))
+        try await api.get("/api/chapters", query: ["system": system, "book": book],
+                          cacheKey: CacheKey.chapters(system, book))["chapters"].array.map(Chapter.init(json:))
+    }
+
+    func cachedFiles(system: String, path: String, all: Bool = false) -> [FileEntry]? {
+        cache.json(CacheKey.files(system, path, all: all)).map { $0["entries"].array.map(FileEntry.init(json:)) }
     }
 
     func listFiles(system: String, path: String, all: Bool = false) async throws -> [FileEntry] {
         var query = ["system": system, "path": path]
         if all { query["all"] = "1" }
-        return try await api.call("GET", "/api/files", query: query)["entries"].array.map(FileEntry.init(json:))
+        return try await api.get("/api/files", query: query, cacheKey: CacheKey.files(system, path, all: all))["entries"].array
+            .map(FileEntry.init(json:))
+    }
+
+    func cachedFile(system: String, path: String) -> FileContent? {
+        guard let j = cache.json(CacheKey.file(system, path)), j["text"].string != nil else { return nil }
+        return FileContent(json: j)
+    }
+
+    func isFileCached(system: String, path: String) -> Bool {
+        cache.contains(CacheKey.file(system, path))
     }
 
     func readFile(system: String, path: String) async throws -> FileContent {
-        FileContent(json: try await api.call("GET", "/api/file", query: ["system": system, "path": path], timeout: 60))
+        FileContent(json: try await api.get("/api/file", query: ["system": system, "path": path],
+                                            cacheKey: CacheKey.file(system, path), timeout: 60))
+    }
+
+    /// 后台预读一章（阅读器翻页用），失败就算了。
+    func prefetchFile(system: String, path: String) {
+        guard !demoMode, !path.isEmpty, !isFileCached(system: system, path: path) else { return }
+        Task { _ = try? await readFile(system: system, path: path) }
     }
 
     func saveFile(system: String, path: String, text: String, mtime: Double) async throws -> Double {
         var body: [String: Any] = ["system": system, "path": path, "text": text]
         if mtime > 0 { body["mtime"] = mtime }
         let j = try await api.call("PUT", "/api/file", body: body, timeout: 60)
-        return j["mtime"].double ?? 0
+        let newMtime = j["mtime"].double ?? 0
+        // 缓存里换成刚保存的版本，阅读器马上看到改动
+        cache.store(CacheKey.file(system, path), json: JSON(any: [
+            "path": path, "text": text, "mtime": newMtime, "words": Fmt.countWords(text),
+        ] as [String: Any]))
+        return newMtime
     }
 
     func upload(system: String, dir: String, name: String, data: Data) async throws {

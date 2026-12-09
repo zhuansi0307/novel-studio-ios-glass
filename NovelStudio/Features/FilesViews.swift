@@ -13,11 +13,12 @@ struct FolderListContent: View {
     @State private var entries: [FileEntry] = []
     @State private var loaded = false
     @State private var errorText: String? = nil
+    @State private var shownKey = ""
     var body: some View {
         LazyVStack(spacing: 8) {
             if !loaded {
-                ProgressView().padding(.top, 30)
-            } else if let errorText {
+                TypingDots().padding(.top, 30)
+            } else if let errorText, entries.isEmpty {
                 ContentUnavailableView("打不开", systemImage: "folder.badge.questionmark", description: Text(errorText))
             } else if entries.isEmpty {
                 ContentUnavailableView("空文件夹", systemImage: "folder")
@@ -39,15 +40,27 @@ struct FolderListContent: View {
                 }
             }
         }
+        .animation(.smooth(duration: 0.3), value: entries.map(\.name))
         .task(id: "\(system)|\(path)|\(showHidden)|\(version)|\(store.booksVersion[system] ?? 0)") { await load() }
     }
 
     private func load() async {
+        let key = "\(system)|\(path)|\(showHidden)"
+        if shownKey != key {
+            // 先摆缓存
+            if let cached = store.cachedFiles(system: system, path: path, all: showHidden) {
+                entries = cached
+                loaded = true
+            }
+            shownKey = key
+        }
         do {
-            entries = try await store.listFiles(system: system, path: path, all: showHidden)
+            let list = try await store.listFiles(system: system, path: path, all: showHidden)
+            withAnimation(.smooth(duration: 0.3)) { entries = list }
             errorText = nil
         } catch {
             errorText = error.localizedDescription
+            store.report(error, hasCache: !entries.isEmpty)
         }
         loaded = true
     }
@@ -246,10 +259,10 @@ struct FileEditorView: View {
         }
         .task { await load() }
         .alert("文件已被改过", isPresented: $conflict) {
-            Button("重新载入（放弃我的修改）", role: .destructive) { Task { await load() } }
+            Button("重新载入（放弃我的修改）", role: .destructive) { Task { await reloadDiscarding() } }
             Button("复制我的修改后重新载入") {
                 UIPasteboard.general.string = text
-                Task { await load() }
+                Task { await reloadDiscarding() }
             }
             Button("取消", role: .cancel) {}
         } message: {
@@ -258,16 +271,32 @@ struct FileEditorView: View {
     }
 
     private func load() async {
+        // 先用缓存显示（保存时仍带着它的修改时间，文件在服务器上被改过会走冲突提示，不会覆盖）
+        if !loaded, let cached = store.cachedFile(system: system, path: path) {
+            text = cached.text
+            original = cached.text
+            mtime = cached.mtime
+            loaded = true
+        }
         do {
             let file = try await store.readFile(system: system, path: path)
-            text = file.text
-            original = file.text
-            mtime = file.mtime
+            if text == original {
+                // 还没动过：直接换成最新版
+                text = file.text
+                original = file.text
+                mtime = file.mtime
+            }
             loaded = true
             errorText = nil
         } catch {
-            errorText = error.localizedDescription
+            if !loaded { errorText = error.localizedDescription }
+            store.report(error, hasCache: loaded)
         }
+    }
+
+    private func reloadDiscarding() async {
+        text = original
+        await load()
     }
 
     private func save() {

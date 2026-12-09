@@ -4,8 +4,11 @@ struct LibraryTab: View {
     @Environment(StudioStore.self) private var store
     @State private var system = "webnovel"
     @State private var books: [Book] = []
+    @State private var shownSystem = ""
     @State private var loaded = false
+    @State private var refreshing = false
     @State private var path: [Route] = []
+    @Namespace private var zoom
 
     private struct BookGroup: Identifiable {
         let id: String
@@ -26,10 +29,11 @@ struct LibraryTab: View {
         NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
+                    CacheBanner()
                     SystemFilterBar(selection: $system, systems: store.systems, includeAll: false)
                         .padding(.bottom, 4)
                     if !loaded {
-                        ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
+                        ShelfPlaceholder()
                     } else if books.isEmpty {
                         ContentUnavailableView {
                             Label("这里还没有作品", systemImage: "books.vertical")
@@ -48,17 +52,25 @@ struct LibraryTab: View {
                         ForEach(group.books) { book in
                             NavigationLink(value: Route.book(book)) {
                                 BookCard(book: book)
+                                    .matchedTransitionSource(id: "book-" + book.id, in: zoom)
                             }
                             .buttonStyle(.plain)
+                            .cardScrollEffect()
+                            .transition(AnyTransition.opacity.combined(with: .scale(scale: 0.96)))
                         }
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
+                .animation(.smooth(duration: 0.35), value: books.map(\.id))
+                .animation(.smooth(duration: 0.35), value: store.showingCache)
             }
             .background { AmbientBackground() }
             .navigationTitle("作品")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    SyncBadge(busy: refreshing)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("打开工作区文件夹", systemImage: "folder") {
@@ -73,18 +85,60 @@ struct LibraryTab: View {
                 }
             }
             .refreshable { await reload() }
-            .task(id: "\(system)|\(store.booksVersion[system] ?? 0)") { await reload() }
-            .navigationDestination(for: Route.self) { RouteView(route: $0) }
+            .task(id: "\(system)|\(store.booksVersion[system] ?? 0)") {
+                if shownSystem != system {
+                    // 换工作区：先摆这边的缓存
+                    let cached = store.cachedBooks(system)
+                    withAnimation(.smooth(duration: 0.3)) {
+                        books = cached ?? []
+                        loaded = cached != nil
+                    }
+                    shownSystem = system
+                }
+                await reload()
+            }
+            .navigationDestination(for: Route.self) { RouteView(route: $0, zoom: zoom) }
         }
     }
 
     private func reload() async {
+        refreshing = true
         do {
-            books = try await store.loadBooks(system)
+            let list = try await store.loadBooks(system)
+            withAnimation(.smooth(duration: 0.35)) { books = list }
         } catch {
-            store.report(error)
+            store.report(error, hasCache: loaded)
         }
         loaded = true
+        refreshing = false
+    }
+}
+
+/// 书架第一次加载时的玻璃骨架。
+struct ShelfPlaceholder: View {
+    @State private var pulse = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ForEach(0..<3, id: \.self) { _ in
+                HStack(spacing: 14) {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(0.08))
+                        .frame(width: 52, height: 72)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Capsule().fill(Color.primary.opacity(0.08)).frame(width: 150, height: 14)
+                        Capsule().fill(Color.primary.opacity(0.06)).frame(width: 90, height: 10)
+                        Capsule().fill(Color.primary.opacity(0.06)).frame(width: 120, height: 10)
+                    }
+                    Spacer()
+                }
+                .padding(14)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            }
+        }
+        .opacity(pulse ? 0.55 : 1)
+        .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: pulse)
+        .onAppear { pulse = true }
     }
 }
 
@@ -112,7 +166,9 @@ struct BookCard: View {
                         Label(book.indexed ? "文风索引已建" : "未建索引", systemImage: book.indexed ? "checkmark.seal" : "circle.dashed")
                     } else {
                         Label("\(book.chapters) 章", systemImage: "doc.text")
+                            .contentTransition(.numericText(value: Double(book.chapters)))
                         Text(Fmt.words(book.words))
+                            .contentTransition(.numericText(value: Double(book.words)))
                     }
                     Spacer(minLength: 4)
                     if book.last > 0 {
@@ -165,13 +221,28 @@ struct BookDetailView: View {
     @State private var section = 0
     @State private var chapters: [Chapter] = []
     @State private var loaded = false
+    @State private var refreshing = false
     @State private var confirmWrite = false
     @State private var showTask = false
+    @State private var cachedPaths: Set<String> = []
+    @State private var downloading = false
+    @State private var downloadDone = 0
+    @State private var downloadTotal = 0
+    @State private var downloadTask: Task<Void, Never>? = nil
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 hero
+                    .visualEffect { content, proxy in
+                        // 下拉时头图轻微放大
+                        let y = proxy.frame(in: .scrollView).minY
+                        return content.scaleEffect(y > 0 ? 1 + y / 900 : 1, anchor: .bottom)
+                    }
+                if downloading {
+                    downloadStrip
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
                 Picker("内容", selection: $section) {
                     Text(book.kind == "ref" ? "拆解" : "章节").tag(0)
                     Text("文件").tag(1)
@@ -189,13 +260,32 @@ struct BookDetailView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
+            .animation(.smooth(duration: 0.3), value: section)
+            .animation(.smooth(duration: 0.3), value: downloading)
         }
         .background { AmbientBackground() }
         .navigationTitle(book.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                SyncBadge(busy: refreshing)
+            }
+            if book.kind != "ref" {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("缓存全部章节（离线可读）", systemImage: "arrow.down.circle") { downloadAll() }
+                            .disabled(downloading || chapters.isEmpty)
+                        Button("打开作品文件夹", systemImage: "folder") { section = 1 }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                }
+            }
+        }
         .task(id: "\(book.id)|\(store.booksVersion[book.system] ?? 0)") { await loadChapters() }
         .refreshable { await loadChapters() }
+        .onDisappear { downloadTask?.cancel() }
         .confirmationDialog("写下一章？", isPresented: $confirmWrite, titleVisibility: .visible) {
             Button("用默认设置写 1 章") { quickWrite() }
             Button("调整参数…") { showTask = true }
@@ -222,8 +312,20 @@ struct BookDetailView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     if book.kind != "ref" {
-                        Text("\(book.chapters) 章 · \(Fmt.words(book.words))")
-                            .font(.subheadline.monospacedDigit())
+                        HStack(spacing: 8) {
+                            Text("\(book.chapters) 章 · \(Fmt.words(book.words))")
+                                .font(.subheadline.monospacedDigit())
+                            if !chapters.isEmpty {
+                                let readable = chapters.filter(\.readable).count
+                                let cached = chapters.filter { cachedPaths.contains($0.path) }.count
+                                if readable > 0 && cached == readable {
+                                    Label("已离线", systemImage: "checkmark.icloud")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.green)
+                                        .labelStyle(.titleAndIcon)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -262,21 +364,39 @@ struct BookDetailView: View {
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
+    private var downloadStrip: some View {
+        HStack(spacing: 12) {
+            ProgressRing(progress: downloadTotal > 0 ? Double(downloadDone) / Double(downloadTotal) : 0)
+                .frame(width: 22, height: 22)
+            Text("正在缓存章节 \(downloadDone)/\(downloadTotal)")
+                .font(.subheadline.monospacedDigit())
+                .contentTransition(.numericText(value: Double(downloadDone)))
+            Spacer()
+            Button("停止") { downloadTask?.cancel() }
+                .buttonStyle(.glass)
+                .controlSize(.small)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .glassEffect(.regular.tint(Color.accentColor.opacity(0.12)), in: Capsule())
+    }
+
     @ViewBuilder
     private var chapterList: some View {
         if !loaded {
-            ProgressView().frame(maxWidth: .infinity).padding(.top, 30)
+            ShelfPlaceholder()
         } else if chapters.isEmpty {
             ContentUnavailableView("还没有章节", systemImage: "doc.text", description: Text("正文目录里还没有章节文件。"))
         } else {
             ForEach(Array(chapters.enumerated()), id: \.element.id) { index, chapter in
                 if chapter.readable {
                     NavigationLink(value: Route.reader(system: book.system, chapters: chapters, index: index, title: book.name)) {
-                        ChapterRow(chapter: chapter)
+                        ChapterRow(chapter: chapter, cached: cachedPaths.contains(chapter.path))
                     }
                     .buttonStyle(.plain)
+                    .cardScrollEffect()
                 } else {
-                    ChapterRow(chapter: chapter).opacity(0.55)
+                    ChapterRow(chapter: chapter, cached: false).opacity(0.55)
                 }
             }
         }
@@ -284,12 +404,57 @@ struct BookDetailView: View {
 
     private func loadChapters() async {
         guard book.kind != "ref" else { loaded = true; return }
+        if !loaded, let cached = store.cachedChapters(system: book.system, book: book.rel) {
+            chapters = cached
+            loaded = true
+            refreshCached()
+        }
+        refreshing = true
         do {
-            chapters = try await store.loadChapters(system: book.system, book: book.rel)
+            let list = try await store.loadChapters(system: book.system, book: book.rel)
+            withAnimation(.smooth(duration: 0.3)) { chapters = list }
         } catch {
-            store.report(error)
+            store.report(error, hasCache: loaded)
         }
         loaded = true
+        refreshing = false
+        refreshCached()
+    }
+
+    private func refreshCached() {
+        cachedPaths = Set(chapters.filter { $0.readable && store.isFileCached(system: book.system, path: $0.path) }.map(\.path))
+    }
+
+    /// 把整本书的章节拉到本机：路上没网也能读。一次一章，不跟其他请求抢带宽。
+    private func downloadAll() {
+        let targets = chapters.filter { $0.readable && !cachedPaths.contains($0.path) }
+        guard !targets.isEmpty else {
+            store.toast = "全部章节都已在本机"
+            return
+        }
+        downloading = true
+        downloadDone = 0
+        downloadTotal = targets.count
+        downloadTask = Task {
+            var failed = 0
+            for chapter in targets {
+                if Task.isCancelled { break }
+                do {
+                    _ = try await store.readFile(system: book.system, path: chapter.path)
+                    cachedPaths.insert(chapter.path)
+                } catch {
+                    failed += 1
+                }
+                downloadDone += 1
+            }
+            let stopped = Task.isCancelled
+            withAnimation { downloading = false }
+            if stopped {
+                store.toast = "已停止，缓存了 \(downloadDone - failed) 章"
+            } else {
+                store.toast = failed == 0 ? "已缓存 \(targets.count) 章，断网也能读" : "缓存完成，\(failed) 章失败"
+            }
+        }
     }
 
     private func quickWrite() {
@@ -308,6 +473,7 @@ struct BookDetailView: View {
 
 struct ChapterRow: View {
     let chapter: Chapter
+    var cached = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -326,6 +492,13 @@ struct ChapterRow: View {
                 }
             }
             Spacer(minLength: 4)
+            if cached {
+                Image(systemName: "checkmark.icloud")
+                    .font(.caption)
+                    .foregroundStyle(.green.opacity(0.8))
+                    .transition(.scale.combined(with: .opacity))
+                    .accessibilityLabel("已缓存")
+            }
             if chapter.readable {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
@@ -336,5 +509,6 @@ struct ChapterRow: View {
         .padding(.vertical, 11)
         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .animation(.bouncy, value: cached)
     }
 }

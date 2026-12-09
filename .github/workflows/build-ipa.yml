@@ -2,8 +2,11 @@ name: Build unsigned IPA
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'claude/**']
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -41,9 +44,24 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build > build.log 2>&1
           code=$?
+          # 编译错误写成注解：不登录也能在网页和接口里看到
+          grep -E ": error: " build.log | sed -E "s#^$GITHUB_WORKSPACE/##" | sort -u > errors.txt
+          head -10 errors.txt | while IFS= read -r line; do
+            f=$(echo "$line" | cut -d: -f1); l=$(echo "$line" | cut -d: -f2); m=$(echo "$line" | cut -d: -f4- | sed 's/^ error: //')
+            echo "::error file=$f,line=$l::$m"
+          done
           grep -E "(error|warning: .*(deprecated|unavailable))" build.log | grep -v "^ld: warning" | sort -u | head -150
           tail -25 build.log
           exit $code
+
+      - name: More errors
+        if: failure()
+        run: |
+          [ -f errors.txt ] || exit 0
+          sed -n '11,20p' errors.txt | while IFS= read -r line; do
+            f=$(echo "$line" | cut -d: -f1); l=$(echo "$line" | cut -d: -f2); m=$(echo "$line" | cut -d: -f4- | sed 's/^ error: //')
+            echo "::error file=$f,line=$l::$m"
+          done
 
       - name: Package IPA
         run: |
@@ -68,3 +86,17 @@ jobs:
           name: build-log
           path: build.log
           if-no-files-found: ignore
+
+      # 每次构建发一个 Release：手机上直接点链接下载 IPA，不用登录 GitHub。
+      # 固定下载地址：https://github.com/<仓库>/releases/latest/download/NovelStudio-unsigned.ipa
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(sed -nE 's/^ *MARKETING_VERSION: *"([^"]+)".*/\1/p' project.yml | head -1)
+          TAG="v${VER}-${{ github.run_number }}"
+          SHORT=$(echo "$GITHUB_SHA" | cut -c1-7)
+          gh release create "$TAG" dist/NovelStudio-unsigned.ipa \
+            --target "$GITHUB_SHA" \
+            --title "写作台 ${VER}（构建 ${{ github.run_number }}）" \
+            --notes "未签名 IPA，用自己的证书重签后安装（包里带灵动岛 Widget 扩展，重签时保留）。分支 ${GITHUB_REF_NAME}，提交 ${SHORT}。"

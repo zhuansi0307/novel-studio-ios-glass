@@ -19,22 +19,40 @@ enum SystemStyle {
     }
 }
 
-/// 柔和的流动背景，让液态玻璃有东西可折射。
+/// 柔和的流动背景，让液态玻璃有东西可折射。网格中间的控制点缓慢漂移（24 帧，设置里可关；系统「减弱动态效果」时静止）。
 struct AmbientBackground: View {
     var vivid = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("pref.liveBackground") private var live = true
 
     var body: some View {
-        MeshGradient(
-            width: 3, height: 3,
-            points: [
-                SIMD2<Float>(0, 0), SIMD2<Float>(0.5, 0), SIMD2<Float>(1, 0),
-                SIMD2<Float>(0, 0.5), SIMD2<Float>(0.62, 0.42), SIMD2<Float>(1, 0.5),
-                SIMD2<Float>(0, 1), SIMD2<Float>(0.5, 1), SIMD2<Float>(1, 1),
-            ],
-            colors: scheme == .dark ? darkColors : lightColors
-        )
+        let animate = live && !reduceMotion
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !animate)) { context in
+            MeshGradient(
+                width: 3, height: 3,
+                points: Self.points(animate ? context.date.timeIntervalSinceReferenceDate : 0),
+                colors: scheme == .dark ? darkColors : lightColors
+            )
+        }
         .ignoresSafeArea()
+    }
+
+    private static func points(_ t: Double) -> [SIMD2<Float>] {
+        let a = Float(sin(t * 0.31))
+        let b = Float(cos(t * 0.23))
+        let c = Float(sin(t * 0.19 + 1.7))
+        let d = Float(cos(t * 0.27 + 0.6))
+        let top = SIMD2<Float>(0.5 + 0.14 * a, 0)
+        let left = SIMD2<Float>(0, 0.5 + 0.12 * b)
+        let center = SIMD2<Float>(0.6 + 0.13 * c, 0.42 + 0.12 * d)
+        let right = SIMD2<Float>(1, 0.5 + 0.12 * c)
+        let bottom = SIMD2<Float>(0.5 + 0.14 * d, 1)
+        return [
+            SIMD2<Float>(0, 0), top, SIMD2<Float>(1, 0),
+            left, center, right,
+            SIMD2<Float>(0, 1), bottom, SIMD2<Float>(1, 1),
+        ]
     }
 
     private var lightColors: [Color] {
@@ -109,7 +127,7 @@ struct SystemFilterBar: View {
                 ForEach(options) { option in
                     let on = selection == option.id
                     Button {
-                        withAnimation(.smooth(duration: 0.35)) { selection = option.id }
+                        withAnimation(.bouncy(duration: 0.4)) { selection = option.id }
                     } label: {
                         Text(option.label)
                             .font(.subheadline.weight(.semibold))
@@ -124,6 +142,7 @@ struct SystemFilterBar: View {
                 Spacer(minLength: 0)
             }
         }
+        .sensoryFeedback(.selection, trigger: selection)
     }
 }
 
@@ -239,7 +258,12 @@ struct ToastView: View {
 
     var body: some View {
         if let text = store.toast {
-            Text(text)
+            Label {
+                Text(text)
+            } icon: {
+                Image(systemName: Self.icon(for: text))
+                    .symbolEffect(.bounce, value: text)
+            }
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 18)
@@ -254,5 +278,176 @@ struct ToastView: View {
                     if store.toast == text { withAnimation { store.toast = nil } }
                 }
         }
+    }
+
+    private static func icon(for text: String) -> String {
+        let bad = ["失败", "错", "不对", "不行", "连不上", "过期", "没有"]
+        if bad.contains(where: { text.contains($0) }) { return "exclamationmark.circle" }
+        if text.contains("队列") || text.contains("排") { return "hourglass" }
+        return "checkmark.circle"
+    }
+}
+
+// MARK: - 1.1 新增：动效组件
+
+/// AI 正在输出：三个跳动的点。
+struct TypingDots: View {
+    var color: Color = .secondary
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { i in
+                    let wave = max(0, sin(t * 5.2 - Double(i) * 0.85))
+                    Circle()
+                        .fill(color)
+                        .frame(width: 7, height: 7)
+                        .scaleEffect(0.75 + 0.35 * wave)
+                        .opacity(0.4 + 0.6 * wave)
+                        .offset(y: -3.5 * wave)
+                }
+            }
+        }
+        .accessibilityLabel("正在输出")
+    }
+}
+
+/// 导航栏里的同步状态：转圈 = 正在向服务器要新内容；云朵 = 离线看缓存。
+struct SyncBadge: View {
+    @Environment(StudioStore.self) private var store
+    var busy = false
+
+    var body: some View {
+        Group {
+            if case .offline = store.connection {
+                Image(systemName: "icloud.slash")
+                    .foregroundStyle(.orange)
+                    .symbolEffect(.pulse, options: .repeating)
+            } else if busy || store.connection == .connecting {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .foregroundStyle(.secondary)
+                    .symbolEffect(.rotate, isActive: true)
+            } else {
+                ConnectionDot()
+            }
+        }
+        .transition(.blurReplace)
+        .animation(.smooth, value: busy)
+        .animation(.smooth, value: store.connection)
+    }
+}
+
+/// 显示缓存时的玻璃提示条。
+struct CacheBanner: View {
+    @Environment(StudioStore.self) private var store
+
+    var body: some View {
+        if store.showingCache {
+            HStack(spacing: 8) {
+                if case .offline = store.connection {
+                    Image(systemName: "icloud.slash")
+                    Text("离线，显示的是本机缓存")
+                } else {
+                    ProgressView().controlSize(.mini)
+                    Text("正在同步，先显示上次的内容")
+                }
+                if let last = store.lastSync {
+                    Text("· \(last, format: .relative(presentation: .named))")
+                }
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .glassEffect(.regular.tint(Color.orange.opacity(0.12)), in: Capsule())
+            .frame(maxWidth: .infinity)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+}
+
+extension View {
+    /// 卡片滚到屏幕边缘时轻微缩小变淡，滚回来复原。
+    func cardScrollEffect() -> some View {
+        scrollTransition(.interactive, axis: .vertical) { content, phase in
+            content
+                .scaleEffect(phase.isIdentity ? 1 : 0.94, anchor: phase.value < 0 ? .bottom : .top)
+                .opacity(phase.isIdentity ? 1 : 0.7)
+        }
+    }
+}
+
+extension AnyTransition {
+    /// 新消息冒出来：从下方轻轻弹起。
+    static var bubble: AnyTransition {
+        .asymmetric(
+            insertion: .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity).combined(with: .offset(y: 16)),
+            removal: .opacity
+        )
+    }
+}
+
+/// 流光描边：运行中的卡片边缘有一道光在转。
+struct RunningGlow: ViewModifier {
+    var active: Bool
+    var cornerRadius: CGFloat = 24
+    var color: Color = .accentColor
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if active {
+                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+                    let angle = Angle.degrees(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3) * 120)
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(
+                            AngularGradient(colors: [color.opacity(0), color.opacity(0.9), color.opacity(0)], center: .center, angle: angle),
+                            lineWidth: 1.6
+                        )
+                }
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            }
+        }
+    }
+}
+
+extension View {
+    func runningGlow(_ active: Bool, cornerRadius: CGFloat = 24, color: Color = .accentColor) -> some View {
+        modifier(RunningGlow(active: active, cornerRadius: cornerRadius, color: color))
+    }
+}
+
+/// 导航缩放过渡：从卡片放大成详情页，返回时缩回卡片。
+struct ZoomDestination: ViewModifier {
+    let id: String?
+    let namespace: Namespace.ID?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let id, let namespace {
+            content.navigationTransition(.zoom(sourceID: id, in: namespace))
+        } else {
+            content
+        }
+    }
+}
+
+/// 进度环（离线下载整本书用）。
+struct ProgressRing: View {
+    var progress: Double
+    var lineWidth: CGFloat = 3
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.primary.opacity(0.12), lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: max(0.02, min(1, progress)))
+                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .animation(.smooth, value: progress)
     }
 }

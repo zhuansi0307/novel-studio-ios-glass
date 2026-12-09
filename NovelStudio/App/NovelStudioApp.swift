@@ -91,24 +91,31 @@ struct MainTabView: View {
 /// 标签栏上方的玻璃配件：有 AI 在跑时显示当前步骤和计时，否则一键新建聊天。
 struct RunningAccessory: View {
     @Environment(StudioStore.self) private var store
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
     var body: some View {
         let running = store.runningChats
+        let inline = placement == .inline
         if let first = running.first {
             Button {
                 store.openChat(first.id)
             } label: {
                 HStack(spacing: 10) {
-                    ProgressView()
-                        .controlSize(.small)
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(SystemStyle.color(first.system))
+                        .symbolEffect(.breathe, isActive: true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(running.count > 1 ? "\(first.title) 等 \(running.count) 个" : first.title)
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
-                        Text(store.stepText(for: first.id))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        if !inline {
+                            Text(store.stepText(for: first.id))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .contentTransition(.opacity)
+                                .animation(.smooth, value: store.stepText(for: first.id))
+                        }
                     }
                     Spacer(minLength: 4)
                     if let start = store.runStart(for: first.id) {
@@ -127,9 +134,10 @@ struct RunningAccessory: View {
             } label: {
                 HStack(spacing: 10) {
                     ConnectionDot()
-                    Text(store.connection == .online ? "写作台空闲" : store.connectionLabel)
+                    Text(idleLabel)
                         .font(.subheadline)
                         .lineLimit(1)
+                        .contentTransition(.opacity)
                     Spacer(minLength: 4)
                     Image(systemName: "square.and.pencil")
                         .font(.body.weight(.semibold))
@@ -138,6 +146,14 @@ struct RunningAccessory: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    private var idleLabel: String {
+        switch store.connection {
+        case .online: return "写作台空闲 · 点这里开新聊天"
+        case .offline: return "离线 · 正在看本机缓存"
+        default: return store.connectionLabel
         }
     }
 }

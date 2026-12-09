@@ -51,12 +51,13 @@ struct Composer: View {
                         .focused($focused)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
-                        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 23, style: .continuous))
+                        .glassEffect(fieldGlass, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
                         .glassEffectID("field", in: ns)
                     if running {
                         Button(action: onStop) {
                             Image(systemName: "stop.fill")
                                 .font(.system(size: 17, weight: .bold))
+                                .symbolEffect(.pulse, options: .repeating)
                                 .frame(width: 46, height: 46)
                         }
                         .buttonStyle(.plain)
@@ -72,6 +73,7 @@ struct Composer: View {
                                 } else {
                                     Image(systemName: queued ? "hourglass" : "arrow.up")
                                         .font(.system(size: 18, weight: .bold))
+                                        .contentTransition(.symbolEffect(.replace))
                                 }
                             }
                             .frame(width: 46, height: 46)
@@ -89,8 +91,16 @@ struct Composer: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 8)
-        .animation(.smooth(duration: 0.3), value: running)
+        .animation(.bouncy(duration: 0.4), value: running)
         .animation(.smooth(duration: 0.25), value: text.isEmpty)
+        .animation(.smooth(duration: 0.25), value: canSend)
+    }
+
+    /// 聊剧情模式输入框带一点青色，AI 在跑时带一点主题色。
+    private var fieldGlass: Glass {
+        if running { return Glass.regular.tint(Color.accentColor.opacity(0.10)).interactive() }
+        if discussion { return Glass.regular.tint(Color.teal.opacity(0.14)).interactive() }
+        return Glass.regular.interactive()
     }
 
     private var placeholder: String {

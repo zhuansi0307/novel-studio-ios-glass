@@ -6,6 +6,7 @@ struct ChatsTab: View {
     @State private var renaming: ChatMeta? = nil
     @State private var renameText = ""
     @State private var deleting: ChatMeta? = nil
+    @Namespace private var zoom
     private var visibleChats: [ChatMeta] {
         store.chats
             .filter { !$0.isTask && (filter.isEmpty || $0.system == filter) }
@@ -17,6 +18,7 @@ struct ChatsTab: View {
         NavigationStack(path: $store.chatsPath) {
             ScrollView {
                 LazyVStack(spacing: 12) {
+                    CacheBanner()
                     SystemFilterBar(selection: $filter, systems: store.systems)
                         .padding(.bottom, 4)
                     let list = visibleChats
@@ -31,8 +33,11 @@ struct ChatsTab: View {
                     ForEach(list) { chat in
                         NavigationLink(value: Route.chat(chat.id)) {
                             ChatCard(chat: chat)
+                                .matchedTransitionSource(id: "chat-" + chat.id, in: zoom)
                         }
                         .buttonStyle(.plain)
+                        .cardScrollEffect()
+                        .transition(AnyTransition.opacity.combined(with: .scale(scale: 0.96)))
                         .contextMenu {
                             Button(chat.pinned ? "取消置顶" : "置顶", systemImage: chat.pinned ? "pin.slash" : "pin") {
                                 Task { await store.update(chat.id, ["pinned": !chat.pinned]) }
@@ -55,12 +60,14 @@ struct ChatsTab: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
+                .animation(.smooth(duration: 0.35), value: visibleChats.map(\.id))
+                .animation(.smooth(duration: 0.35), value: store.showingCache)
             }
             .background { AmbientBackground() }
             .navigationTitle("聊天")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    ConnectionDot()
+                    SyncBadge()
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -72,7 +79,7 @@ struct ChatsTab: View {
                 }
             }
             .refreshable { await store.reloadBootstrap() }
-            .navigationDestination(for: Route.self) { RouteView(route: $0) }
+            .navigationDestination(for: Route.self) { RouteView(route: $0, zoom: zoom) }
             .alert("重命名聊天", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("标题", text: $renameText)
                 Button("取消", role: .cancel) { renaming = nil }
@@ -132,8 +139,12 @@ struct ChatCard: View {
                 .foregroundStyle(.secondary)
                 if chat.running {
                     HStack(spacing: 6) {
-                        ProgressView().controlSize(.mini)
-                        Text(store.stepText(for: chat.id)).lineLimit(1)
+                        Image(systemName: "sparkles")
+                            .symbolEffect(.breathe, isActive: true)
+                        Text(store.stepText(for: chat.id))
+                            .lineLimit(1)
+                            .contentTransition(.opacity)
+                            .animation(.smooth, value: store.stepText(for: chat.id))
                     }
                     .font(.caption)
                     .foregroundStyle(.tint)
@@ -147,13 +158,29 @@ struct ChatCard: View {
         .padding(14)
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .runningGlow(chat.running, color: SystemStyle.color(chat.system))
+        .animation(.smooth, value: chat.running)
     }
 }
 
 struct RouteView: View {
     let route: Route
+    var zoom: Namespace.ID? = nil
 
     var body: some View {
+        content.modifier(ZoomDestination(id: zoomID, namespace: zoom))
+    }
+
+    private var zoomID: String? {
+        switch route {
+        case .chat(let id): return "chat-" + id
+        case .book(let book): return "book-" + book.id
+        default: return nil
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch route {
         case .chat(let id):
             ChatView(chatId: id)

@@ -1,13 +1,18 @@
 import SwiftUI
 import UIKit
 
-struct MessageRow: View {
+struct MessageRow: View, Equatable {
     @Environment(StudioStore.self) private var store
     let message: ChatMessage
     var canApply = false
     var onApply: () -> Void = {}
 
     @State private var showActivity = false
+
+    /// AI 输出时只有最后一条在变，其余消息直接跳过重绘。
+    static func == (a: MessageRow, b: MessageRow) -> Bool {
+        a.canApply == b.canApply && a.message == b.message
+    }
 
     var body: some View {
         switch message.role {
@@ -31,13 +36,20 @@ struct MessageRow: View {
                     .textSelection(.enabled)
                     .padding(.horizontal, 15)
                     .padding(.vertical, 10)
-                    .glassEffect(.regular.tint(Color.accentColor.opacity(0.32)), in: RoundedRectangle(cornerRadius: 21, style: .continuous))
+                    .glassEffect(.regular.tint(Color.accentColor.opacity(message.pending ? 0.18 : 0.32)).interactive(),
+                                 in: RoundedRectangle(cornerRadius: 21, style: .continuous))
                     .contextMenu {
                         Button("复制", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
                     }
                 HStack(spacing: 6) {
                     if message.compact { Text("压缩上下文") }
-                    if message.pending { Text("发送中…") } else { Text(message.date, style: .time) }
+                    if message.pending {
+                        Image(systemName: "paperplane")
+                            .symbolEffect(.pulse, options: .repeating)
+                        Text("发送中…")
+                    } else {
+                        Text(message.date, style: .time)
+                    }
                 }
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -52,20 +64,37 @@ struct MessageRow: View {
             header
             if !message.activity.isEmpty { activityPanel }
             if let phase = WriterPhase.label(message.writerPhase) {
-                Label((message.writerName.map { $0 + "：" } ?? "写手：") + phase, systemImage: "pencil.line")
-                    .font(.caption.weight(.medium))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .glassEffect(.regular.tint(Color.orange.opacity(0.25)), in: Capsule())
+                Label {
+                    Text((message.writerName.map { $0 + "：" } ?? "写手：") + phase)
+                        .contentTransition(.opacity)
+                } icon: {
+                    Image(systemName: "pencil.line")
+                        .symbolEffect(.wiggle, options: .repeat(.periodic(delay: 1.2)), isActive: message.isRunning)
+                }
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .glassEffect(.regular.tint(Color.orange.opacity(0.25)), in: Capsule())
+                .animation(.smooth, value: phase)
             }
             if !message.text.isEmpty {
                 MarkdownView(text: message.text)
+                    .equatable()
+                if message.isRunning {
+                    TypingDots(color: .accentColor)
+                        .padding(.leading, 2)
+                        .transition(.opacity)
+                }
             } else if message.isRunning {
-                HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
+                HStack(spacing: 10) {
+                    TypingDots(color: .accentColor)
                     Text(message.activity.isEmpty ? "思考中…" : "干活中…")
                         .foregroundStyle(.secondary)
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .glassEffect(.regular, in: Capsule())
+                .transition(.scale(scale: 0.8, anchor: .leading).combined(with: .opacity))
             }
             if let error = message.error, !error.isEmpty {
                 Label {
@@ -127,11 +156,9 @@ struct MessageRow: View {
                 withAnimation(.smooth) { showActivity.toggle() }
             } label: {
                 HStack(spacing: 8) {
-                    if message.isRunning {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Image(systemName: "checklist")
-                    }
+                    Image(systemName: message.isRunning ? "gearshape.2" : "checklist")
+                        .symbolEffect(.rotate, isActive: message.isRunning)
+                        .contentTransition(.symbolEffect(.replace))
                     Text(message.isRunning ? LiveActivityManager.cleanStep(message.activity.last ?? "") : "过程 · \(message.activity.count) 步")
                         .lineLimit(1)
                     Spacer(minLength: 4)

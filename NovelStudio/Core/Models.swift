@@ -156,6 +156,25 @@ struct ChatMeta: Identifiable, Hashable {
     var isTask: Bool { taskType != nil }
     var updatedDate: Date { Date(timeIntervalSince1970: updated / 1000) }
     var bookName: String { book.split(separator: "/").last.map(String.init) ?? book }
+
+    /// 与服务器同样的字段名，缓存落盘后还能用 init(json:) 读回来。
+    var dict: [String: Any] {
+        var d: [String: Any] = [
+            "id": id, "title": title, "system": system, "book": book, "model": model, "effort": effort,
+            "mode": mode, "main": ["engine": engine, "model": mainModel] as [String: Any],
+            "updated": updated, "created": created, "running": running, "queued": queued,
+            "ctx": ctx, "pinned": pinned,
+        ]
+        if let taskType {
+            var t: [String: Any] = ["type": taskType]
+            if let taskLabel { t["label"] = taskLabel }
+            d["task"] = t
+        } else {
+            d["task"] = NSNull()
+        }
+        if let writerPhase { d["writerProgress"] = ["phase": writerPhase] }
+        return d
+    }
 }
 
 struct ChatMessage: Identifiable, Hashable {
@@ -215,6 +234,27 @@ struct ChatMessage: Identifiable, Hashable {
 
     var isRunning: Bool { status == "running" }
     var date: Date { Date(timeIntervalSince1970: ts / 1000) }
+
+    /// 列表里的身份：自己发的消息用 requestId，这样「发送中」的本地气泡和服务器回来的同一条不会闪一下。
+    var stableId: String {
+        if role == "user", let requestId, !requestId.isEmpty { return "r-" + requestId }
+        return id
+    }
+
+    var dict: [String: Any] {
+        var d: [String: Any] = [
+            "id": id, "role": role, "text": text, "activity": activity, "status": status, "ts": ts,
+            "model": model, "discussion": discussion, "compact": compact, "engine": engine,
+        ]
+        if let finished { d["finished"] = finished }
+        if let error { d["error"] = error }
+        if let writerPhase { d["writer"] = ["phase": writerPhase] }
+        if let writerName { d["writerName"] = writerName }
+        if let cost { d["cost"] = cost }
+        if let requestId { d["requestId"] = requestId }
+        if let account { d["account"] = account }
+        return d
+    }
     var finishedDate: Date? { finished.map { Date(timeIntervalSince1970: $0 / 1000) } }
 
     /// 只留实时活动和列表需要的部分，避免把整章正文常驻内存。
@@ -237,10 +277,21 @@ struct ChatMessage: Identifiable, Hashable {
 struct ChatDetail {
     var meta: ChatMeta
     var messages: [ChatMessage]
+    /// 服务器上比 messages 更早、还没载入的消息条数（增量加载只拿最后几十条）。
+    var olderCount = 0
 
     init(json j: JSON) {
         meta = ChatMeta(json: j)
         messages = j["messages"].array.map(ChatMessage.init(json:))
+        olderCount = j["olderCount"].int ?? 0
+    }
+
+    /// 落盘用：不存「发送中」的本地消息。
+    func encoded() -> Data? {
+        var d = meta.dict
+        d["messages"] = messages.filter { !$0.pending }.map(\.dict)
+        d["olderCount"] = olderCount
+        return try? JSONSerialization.data(withJSONObject: d)
     }
 }
 

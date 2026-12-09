@@ -123,11 +123,14 @@ struct NewChatSheet: View {
     }
 
     private func loadBooks() async {
-        loadingBooks = true
+        // 书单先用缓存，选项马上可点
+        let cached = store.cachedBooks(system)
+        books = cached ?? []
+        loadingBooks = cached == nil
         do {
             books = try await store.loadBooks(system)
         } catch {
-            books = []
+            if cached == nil { books = [] }
         }
         loadingBooks = false
         if !book.isEmpty && !books.contains(where: { $0.rel == book }) && !books.isEmpty {
