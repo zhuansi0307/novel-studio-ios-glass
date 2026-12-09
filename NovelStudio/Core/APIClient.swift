@@ -31,7 +31,6 @@ final class APIClient: @unchecked Sendable {
         config.waitsForConnectivity = false
         // 长轮询占一条连接，其余请求并发走别的连接；连接保持复用，省掉跨境 TLS 握手
         config.httpMaximumConnectionsPerHost = 8
-        config.httpShouldUsePipelining = false
         config.networkServiceType = .responsiveData
         session = URLSession(configuration: config)
     }
