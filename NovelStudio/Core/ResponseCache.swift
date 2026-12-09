@@ -1,8 +1,9 @@
 import CryptoKit
 import Foundation
 
-/// 本地缓存：接口回应存到 Library/Caches/StudioCache。
+/// 本地缓存：接口回应存到 Library/Application Support/StudioCache（不进 iCloud 备份）。
 /// 打开页面先摆出缓存，后台再向服务器要新的；跨境网络一个来回几百毫秒，有了缓存，列表、聊天记录、章节都是秒开，断网也能看。
+/// 不设大小上限，只在手动「清除缓存」或退出登录时删除。放在 Application Support 而不是 Caches：系统空间紧张时不会被 iOS 偷偷清掉。
 final class ResponseCache: @unchecked Sendable {
     static let shared = ResponseCache()
 
@@ -13,10 +14,22 @@ final class ResponseCache: @unchecked Sendable {
     private var scope = "default"
 
     init() {
-        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        directory = base.appendingPathComponent("StudioCache", isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        memory.totalCostLimit = 40 * 1024 * 1024
+        let fm = FileManager.default
+        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        directory = support.appendingPathComponent("StudioCache", isDirectory: true)
+        // 1.1 早期版本放在 Caches 里：搬过来，已经缓存的内容不丢
+        let old = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("StudioCache", isDirectory: true)
+        if !fm.fileExists(atPath: directory.path), fm.fileExists(atPath: old.path) {
+            try? fm.createDirectory(at: support, withIntermediateDirectories: true)
+            try? fm.moveItem(at: old, to: directory)
+        }
+        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        var dir = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
+        // 内存里多留一些，系统内存紧张时 NSCache 会自己让出
+        memory.totalCostLimit = 160 * 1024 * 1024
     }
 
     /// 每个服务器一套缓存，换服务器不会串内容。
@@ -99,21 +112,6 @@ final class ResponseCache: @unchecked Sendable {
             io.async {
                 let files = Self.files(in: dir)
                 cont.resume(returning: files.reduce(0) { $0 + $1.size })
-            }
-        }
-    }
-
-    /// 超过上限时删掉最久没更新的文件，删到上限的七成。
-    func trim(limit: Int = 300 * 1024 * 1024) {
-        let dir = directory
-        io.async {
-            let files = Self.files(in: dir)
-            var total = files.reduce(0) { $0 + $1.size }
-            guard total > limit else { return }
-            for file in files.sorted(by: { $0.date < $1.date }) {
-                try? FileManager.default.removeItem(at: file.url)
-                total -= file.size
-                if total < limit * 7 / 10 { break }
             }
         }
     }

@@ -336,12 +336,15 @@ struct Chapter: Identifiable, Hashable {
     let name: String
     let path: String
     let words: Int
+    /// 正文文件的修改时间（毫秒），用来判断本机缓存是不是最新。
+    let mtime: Double
 
     init(json j: JSON) {
         n = j["n"].int
         name = j["name"].str
         path = j["path"].str
         words = j["words"].int ?? 0
+        mtime = j["mtime"].double ?? 0
     }
 
     var readable: Bool { !path.isEmpty }

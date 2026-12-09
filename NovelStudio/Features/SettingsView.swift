@@ -94,6 +94,9 @@ struct SettingsView: View {
                     Toggle(isOn: $store.prefetchEnabled) {
                         Label("启动时预载最近聊天", systemImage: "bolt.horizontal")
                     }
+                    Toggle(isOn: $store.offlineBooksEnabled) {
+                        Label("所有作品自动离线", systemImage: "books.vertical")
+                    }
                     LabeledContent {
                         if let cacheBytes {
                             Text(Fmt.bytes(cacheBytes))
@@ -120,7 +123,7 @@ struct SettingsView: View {
                 } header: {
                     Text("缓存与动效")
                 } footer: {
-                    Text("聊天记录、书架、章节和文件会存在本机：打开先显示缓存，后台再同步最新内容，断网也能看。缓存超过 300 MB 时自动清理最旧的部分。流动背景在系统开启「减弱动态效果」时自动静止。")
+                    Text("聊天记录、书架、章节和文件都存在本机：打开先显示缓存，后台再同步最新内容，断网也能看。缓存不设上限，系统空间紧张时也不会被清掉，只有点「清除缓存」或退出登录才删。「所有作品自动离线」会在后台把每本书的章节都下到本机，之后只下新写的和改过的章；AI 写完新章几秒后自动下好。流动背景在系统开启「减弱动态效果」时自动静止。")
                 }
 
                 Section {

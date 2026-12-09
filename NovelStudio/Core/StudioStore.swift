@@ -79,6 +79,13 @@ final class StudioStore {
     var prefetchEnabled: Bool {
         didSet { UserDefaults.standard.set(prefetchEnabled, forKey: "pref.prefetch") }
     }
+    /// 后台把所有作品的章节都下到本机（只下新章和改过的章）。
+    var offlineBooksEnabled: Bool {
+        didSet {
+            UserDefaults.standard.set(offlineBooksEnabled, forKey: "pref.offlineBooks")
+            if offlineBooksEnabled { scheduleBooksPrefetch() }
+        }
+    }
 
     @ObservationIgnored private var seq = 0
     @ObservationIgnored private var epoch = ""
@@ -88,6 +95,7 @@ final class StudioStore {
     @ObservationIgnored private var persistIds: Set<String> = []
     @ObservationIgnored private var persistTask: Task<Void, Never>?
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    @ObservationIgnored private var booksPrefetchTask: Task<Void, Never>?
     /// 当前屏幕上开着的聊天（断线重连后只刷新这些）。
     @ObservationIgnored private var visibleChats: [String: Int] = [:]
     var cache: ResponseCache { api.cache }
@@ -97,13 +105,14 @@ final class StudioStore {
     init() {
         let d = UserDefaults.standard
         d.register(defaults: ["pref.liveActivities": true, "pref.notify": true, "pref.model": "opus", "pref.effort": "",
-                              "pref.prefetch": true, "pref.liveBackground": true])
+                              "pref.prefetch": true, "pref.liveBackground": true, "pref.offlineBooks": true])
         serverText = StudioCredentials.serverString ?? ""
         liveActivitiesEnabled = d.bool(forKey: "pref.liveActivities")
         notifyEnabled = d.bool(forKey: "pref.notify")
         defaultModel = d.string(forKey: "pref.model") ?? "opus"
         defaultEffort = d.string(forKey: "pref.effort") ?? ""
         prefetchEnabled = d.bool(forKey: "pref.prefetch")
+        offlineBooksEnabled = d.bool(forKey: "pref.offlineBooks")
         let token = StudioCredentials.token
         isLoggedIn = token != nil && StudioCredentials.server != nil
         api.baseURL = StudioCredentials.server
@@ -116,7 +125,6 @@ final class StudioStore {
             chats = b.chats.sorted { $0.updated > $1.updated }
             lastSync = api.cache.updatedAt(CacheKey.bootstrap)
         }
-        api.cache.trim()
     }
 
     // MARK: - 派生数据
@@ -221,6 +229,7 @@ final class StudioStore {
         pollTask?.cancel()
         pollTask = nil
         prefetchTask?.cancel()
+        booksPrefetchTask?.cancel()
         persistTask?.cancel()
         persistTask = nil
         persistIds = []
@@ -362,6 +371,8 @@ final class StudioStore {
         case "books":
             let system = data["system"].str
             booksVersion[system, default: 0] += 1
+            // AI 写完 / 改了章节：几秒后把新内容下到本机
+            scheduleBooksPrefetch(delay: 4)
         default:
             break
         }
@@ -699,9 +710,9 @@ final class StudioStore {
         }
     }
 
-    /// 后台把最近的几个聊天和两边的书架拉到本地。没变化的聊天服务器只回几百字节。
+    /// 后台把最近的聊天和两边的书架拉到本地。没变化的聊天服务器只回几百字节。
     private func prefetch() async {
-        let recent = chats.filter { !$0.isTask || $0.running }.sorted { $0.updated > $1.updated }.prefix(6)
+        let recent = chats.sorted { $0.updated > $1.updated }.prefix(20)
         for meta in recent {
             if Task.isCancelled || !isActive { return }
             if let d = details[meta.id], d.meta.updated == meta.updated, !meta.running { continue }
@@ -711,6 +722,45 @@ final class StudioStore {
             if Task.isCancelled { return }
             _ = try? await loadBooks(system.id)
         }
+        scheduleBooksPrefetch(delay: 0.5)
+    }
+
+    private func scheduleBooksPrefetch(delay: Double = 1) {
+        guard offlineBooksEnabled, !demoMode, isLoggedIn else { return }
+        booksPrefetchTask?.cancel()
+        booksPrefetchTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            await self?.prefetchBooks()
+        }
+    }
+
+    /// 所有作品的章节目录和正文都下到本机。一次一章，只下本机没有或服务器上改过的。
+    private func prefetchBooks() async {
+        for system in systems {
+            guard let books = try? await loadBooks(system.id) else { continue }
+            for book in books where book.kind != "ref" {
+                if Task.isCancelled || !isActive { return }
+                guard let chapters = try? await loadChapters(system: system.id, book: book.rel) else { continue }
+                let todo = await chaptersNeedingDownload(system: system.id, chapters: chapters)
+                for chapter in todo {
+                    if Task.isCancelled || !isActive { return }
+                    _ = try? await readFile(system: system.id, path: chapter.path)
+                }
+            }
+        }
+    }
+
+    /// 本机没有、或者和服务器版本对不上的章节（比修改时间；老服务器没给时间就比字数）。在后台线程读缓存。
+    func chaptersNeedingDownload(system: String, chapters: [Chapter]) async -> [Chapter] {
+        let list = chapters.filter(\.readable)
+        return await Task.detached(priority: .utility) { () -> [Chapter] in
+            list.filter { chapter in
+                guard let j = ResponseCache.shared.json(CacheKey.file(system, chapter.path)), j["text"].string != nil else { return true }
+                if chapter.mtime > 0 { return (j["mtime"].double ?? 0) != chapter.mtime }
+                return (j["words"].int ?? -1) != chapter.words
+            }
+        }.value
     }
 
     func send(text: String, to chatId: String) async throws {

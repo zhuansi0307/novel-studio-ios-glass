@@ -425,17 +425,17 @@ struct BookDetailView: View {
         cachedPaths = Set(chapters.filter { $0.readable && store.isFileCached(system: book.system, path: $0.path) }.map(\.path))
     }
 
-    /// 把整本书的章节拉到本机：路上没网也能读。一次一章，不跟其他请求抢带宽。
+    /// 把整本书的章节拉到本机：路上没网也能读。一次一章；本机已有且是最新版的跳过。
     private func downloadAll() {
-        let targets = chapters.filter { $0.readable && !cachedPaths.contains($0.path) }
-        guard !targets.isEmpty else {
-            store.toast = "全部章节都已在本机"
-            return
-        }
-        downloading = true
-        downloadDone = 0
-        downloadTotal = targets.count
         downloadTask = Task {
+            let targets = await store.chaptersNeedingDownload(system: book.system, chapters: chapters)
+            guard !targets.isEmpty else {
+                store.toast = "全部章节都已在本机，而且是最新版"
+                return
+            }
+            downloading = true
+            downloadDone = 0
+            downloadTotal = targets.count
             var failed = 0
             for chapter in targets {
                 if Task.isCancelled { break }
