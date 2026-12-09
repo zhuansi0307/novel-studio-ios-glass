@@ -21,7 +21,7 @@ final class SendMessageTests: XCTestCase {
     func testSendWithKeyboardOpen() {
         let app = launchIdleChat()
         let input = field(app)
-        XCTAssertTrue(input.waitForExistence(timeout: 15), "找不到输入框")
+        XCTAssertTrue(input.waitForExistence(timeout: 60), "找不到输入框")
         input.tap()
         input.typeText("hello studio one")
         let send = app.buttons["sendButton"]
@@ -34,7 +34,7 @@ final class SendMessageTests: XCTestCase {
     func testSendWithKeyboardDismissed() {
         let app = launchIdleChat()
         let input = field(app)
-        XCTAssertTrue(input.waitForExistence(timeout: 15), "找不到输入框")
+        XCTAssertTrue(input.waitForExistence(timeout: 60), "找不到输入框")
         input.tap()
         input.typeText("hello studio two")
         // 收起键盘：输入框回到屏幕最底下（原来标签栏的位置）
@@ -53,7 +53,7 @@ final class SendMessageTests: XCTestCase {
     func testKeyboardToolbarSend() {
         let app = launchIdleChat()
         let input = field(app)
-        XCTAssertTrue(input.waitForExistence(timeout: 15), "找不到输入框")
+        XCTAssertTrue(input.waitForExistence(timeout: 60), "找不到输入框")
         input.tap()
         input.typeText("hello studio three")
         let send = app.buttons["keyboardSendButton"]

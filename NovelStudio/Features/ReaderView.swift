@@ -126,6 +126,15 @@ struct ReaderView: View {
         .navigationTitle(bookTitle)
         .navigationBarTitleDisplayMode(.inline)
         .detailScreen()
+        .overlay(alignment: .bottom) {
+            // 底部控制条后面的正文渐隐成纸色（一直铺到屏幕最底下），玻璃按钮不和文字叠在一起
+            LinearGradient(colors: [ReaderPaper.color(scheme).opacity(0), ReaderPaper.color(scheme).opacity(0.95), ReaderPaper.color(scheme)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: showNarration ? 300 : 130)
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+                .animation(.smooth, value: showNarration)
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
                 if showNarration, let narrator {
@@ -135,14 +144,6 @@ struct ReaderView: View {
                 controls
             }
             .animation(.bouncy(duration: 0.4), value: showNarration)
-                .background(alignment: .bottom) {
-                    // 控制条下面的正文渐隐成纸色，玻璃按钮不和文字叠在一起
-                    LinearGradient(colors: [ReaderPaper.color(scheme).opacity(0), ReaderPaper.color(scheme).opacity(0.94), ReaderPaper.color(scheme)],
-                                   startPoint: .top, endPoint: .bottom)
-                        .frame(height: 96)
-                        .ignoresSafeArea(edges: .bottom)
-                        .allowsHitTesting(false)
-                }
         }
         .animation(.smooth(duration: 0.3), value: index)
         .sensoryFeedback(.selection, trigger: pageTick)
