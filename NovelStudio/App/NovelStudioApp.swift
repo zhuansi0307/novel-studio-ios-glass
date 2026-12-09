@@ -26,6 +26,7 @@ struct NovelStudioApp: App {
 
 struct RootView: View {
     @Environment(StudioStore.self) private var store
+    @AppStorage("pref.theme") private var theme = "auto"
 
     var body: some View {
         ZStack {
@@ -51,6 +52,7 @@ struct RootView: View {
             await store.start()
         }
         .onOpenURL { url in store.handle(url: url) }
+        .preferredColorScheme(theme == "light" ? .light : theme == "dark" ? .dark : nil)
     }
 }
 

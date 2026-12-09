@@ -6,6 +6,7 @@ struct SettingsView: View {
     @AppStorage("reader.fontSize") private var fontSize: Double = 19
     @AppStorage("reader.serif") private var serif = true
     @AppStorage("pref.liveBackground") private var liveBackground = true
+    @AppStorage("pref.theme") private var theme = "auto"
     @State private var confirmLogout = false
     @State private var cacheBytes: Int? = nil
     @State private var clearing = false
@@ -108,6 +109,15 @@ struct SettingsView: View {
                     Text("写作台设置")
                 } footer: {
                     Text("这些设置存在服务器上，和网页版共用，改了两边都生效。")
+                }
+
+                Section("外观") {
+                    Picker("外观", selection: $theme) {
+                        Text("跟随系统").tag("auto")
+                        Text("浅色").tag("light")
+                        Text("深色").tag("dark")
+                    }
+                    .pickerStyle(.segmented)
                 }
 
                 Section("阅读") {

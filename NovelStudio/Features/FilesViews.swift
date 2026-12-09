@@ -283,6 +283,25 @@ struct FileEditorView: View {
                     .accessibilityLabel("修改记录（\(historyCount)）")
                 }
             }
+            if !dirty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        // 引用：把这个文件交给 AI（同网页版「引用」）
+                        Button("在新聊天里引用", systemImage: "text.bubble") {
+                            let book = path.components(separatedBy: "/正文/").count > 1 ? path.components(separatedBy: "/正文/")[0] : ""
+                            store.presentNewChat(NewChatPreset(system: system, book: book, mode: "work",
+                                                               text: "看一下 `\(path)`："))
+                        }
+                        Button("复制路径", systemImage: "doc.on.doc") {
+                            UIPasteboard.general.string = path
+                            store.toast = "已复制路径"
+                        }
+                    } label: {
+                        Image(systemName: "quote.bubble")
+                    }
+                    .accessibilityLabel("引用")
+                }
+            }
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text(fileName).font(.headline).lineLimit(1)
