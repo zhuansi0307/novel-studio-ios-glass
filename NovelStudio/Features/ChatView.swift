@@ -13,7 +13,6 @@ struct ChatView: View {
     @State private var showRename = false
     @State private var renameText = ""
     @State private var confirmDelete = false
-    @State private var position = ScrollPosition(edge: .bottom)
     @State private var nearBottom = true
     @State private var unseen = 0
     @State private var loadingOlder = false
@@ -80,11 +79,12 @@ struct ChatView: View {
     private func content(_ d: ChatDetail) -> some View {
         let m = meta ?? d.meta
         let latestProposal = latestProposalId(d, meta: m)
-        ScrollView {
+        ScrollViewReader { proxy in
+            ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     ChatInfoStrip(meta: m)
                     if d.olderCount > 0 {
-                        olderButton(d)
+                        olderButton(d, proxy: proxy)
                     }
                     if d.messages.isEmpty {
                         ContentUnavailableView {
@@ -102,14 +102,13 @@ struct ChatView: View {
                             .id(message.stableId)
                             .transition(.bubble)
                     }
+                    Color.clear.frame(height: 1).id("bottom")
                 }
-                .scrollTargetLayout()
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
                 .padding(.bottom, 10)
                 .animation(.smooth(duration: 0.35), value: d.messages.count)
             }
-            .scrollPosition($position)
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             .onScrollGeometryChange(for: Bool.self) { geo in
@@ -123,18 +122,18 @@ struct ChatView: View {
                 guard let new, new != old else { return }
                 let mine = d.messages.last?.role == "user"
                 if nearBottom || mine {
-                    withAnimation(.smooth(duration: 0.35)) { position.scrollTo(edge: .bottom) }
+                    withAnimation(.smooth(duration: 0.35)) { proxy.scrollTo("bottom", anchor: .bottom) }
                 } else if old != nil {
                     unseen += 1
                 }
             }
             .onChange(of: d.messages.last?.text.count ?? 0) {
                 // AI 正在输出：贴着底部时跟着往下滚；往上翻着看时不打扰
-                if nearBottom { position.scrollTo(edge: .bottom) }
+                if nearBottom { proxy.scrollTo("bottom", anchor: .bottom) }
             }
             .overlay(alignment: .bottomTrailing) {
                 if !nearBottom {
-                    jumpButton
+                    jumpButton(proxy)
                         .padding(.trailing, 16)
                         .padding(.bottom, 8)
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -153,12 +152,13 @@ struct ChatView: View {
                     onStop: { Task { await store.stop(chatId) } }
                 )
             }
+        }
     }
 
     /// 回到最新：玻璃圆钮，有新消息时带数字。
-    private var jumpButton: some View {
+    private func jumpButton(_ proxy: ScrollViewProxy) -> some View {
         Button {
-            withAnimation(.smooth(duration: 0.4)) { position.scrollTo(edge: .bottom) }
+            withAnimation(.smooth(duration: 0.4)) { proxy.scrollTo("bottom", anchor: .bottom) }
             unseen = 0
         } label: {
             HStack(spacing: 6) {
@@ -181,7 +181,7 @@ struct ChatView: View {
     }
 
     /// 增量加载只拿了最后几十条：顶部给个按钮拉全部。
-    private func olderButton(_ d: ChatDetail) -> some View {
+    private func olderButton(_ d: ChatDetail, proxy: ScrollViewProxy) -> some View {
         Button {
             guard !loadingOlder else { return }
             loadingOlder = true
@@ -189,7 +189,7 @@ struct ChatView: View {
             Task {
                 await store.loadChat(chatId, full: true)
                 loadingOlder = false
-                if let anchor { position.scrollTo(id: anchor, anchor: .top) }
+                if let anchor { proxy.scrollTo(anchor, anchor: .top) }
             }
         } label: {
             HStack(spacing: 8) {

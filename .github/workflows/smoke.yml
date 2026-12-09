@@ -71,6 +71,13 @@ jobs:
           xcrun simctl launch "$UDID" $B -demo -demoNewChat; shot 05-newchat 7; alive newchat
           xcrun simctl terminate "$UDID" $B || true
 
+          xcrun simctl launch "$UDID" $B -demo -demoLibrary; shot 09-library 7; alive library
+          xcrun simctl terminate "$UDID" $B || true
+          xcrun simctl launch "$UDID" $B -demo -demoBook; shot 10-book 7; alive book
+          xcrun simctl terminate "$UDID" $B || true
+          xcrun simctl launch "$UDID" $B -demo -demoReader; shot 11-reader 7; alive reader
+          xcrun simctl terminate "$UDID" $B || true
+
           xcrun simctl ui "$UDID" appearance dark
           xcrun simctl launch "$UDID" $B -demo -demoChat; shot 06-chat-dark 7; alive dark
           xcrun simctl terminate "$UDID" $B || true

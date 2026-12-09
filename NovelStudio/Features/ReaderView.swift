@@ -57,23 +57,28 @@ struct ReaderView: View {
             LazyVStack(alignment: .leading, spacing: fontSize * 0.85) {
                 Text(chapter?.displayTitle ?? "")
                     .font(.system(size: fontSize + 7, weight: .bold, design: design))
+                    .readerColumn()
                     .id(-1)
                 if let content {
                     Text("\(content.words) 字")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .readerColumn()
                         .id(-2)
                     ForEach(Array(paragraphs.enumerated()), id: \.offset) { i, paragraph in
                         Text(paragraph.hasPrefix("　") ? paragraph : "　　" + paragraph)
                             .font(.system(size: fontSize, design: design))
                             .lineSpacing(fontSize * 0.55)
                             .fixedSize(horizontal: false, vertical: true)
+                            .readerColumn()
                             .id(i)
                     }
                     chapterEnd
+                        .readerColumn()
                         .id(-3)
                 } else if let errorText {
                     ContentUnavailableView("打不开这一章", systemImage: "exclamationmark.triangle", description: Text(errorText))
+                        .readerColumn()
                 } else {
                     VStack(spacing: 14) {
                         TypingDots()
@@ -83,12 +88,10 @@ struct ReaderView: View {
                     .padding(.top, 80)
                 }
             }
+            // 每一行自己留边距、自己居中，列表本身占满整宽：恢复阅读位置时不会横向偏移
             .scrollTargetLayout()
             .textSelection(.enabled)
-            .padding(.horizontal, 24)
             .padding(.vertical, 16)
-            .frame(maxWidth: 720)
-            .frame(maxWidth: .infinity)
             .id(index)
             .transition(.opacity)
         }
@@ -289,6 +292,15 @@ struct ReaderView: View {
             try? await Task.sleep(for: .milliseconds(60))
             topParagraph = target
         }
+    }
+}
+
+private extension View {
+    /// 阅读列：最宽 672，居中，两边至少留 24。
+    func readerColumn() -> some View {
+        frame(maxWidth: 672, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
     }
 }
 

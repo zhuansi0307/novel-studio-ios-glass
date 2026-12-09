@@ -70,6 +70,48 @@ extension StudioStore {
         if ProcessInfo.processInfo.arguments.contains("-demoNewChat") {
             presentNewChat(NewChatPreset(system: "webnovel"))
         }
+        seedDemoLibrary(now: now)
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-demoLibrary") {
+            selectedTab = .library
+        }
+        if args.contains("-demoBook"), let book = cachedBooks("webnovel")?.first {
+            chatsPath = [.book(book)]
+        }
+        if args.contains("-demoReader") {
+            let chapters = cachedChapters(system: "webnovel", book: "雾港纪事") ?? []
+            chatsPath = [.reader(system: "webnovel", chapters: chapters, index: max(0, chapters.count - 1), title: "雾港纪事")]
+        }
+    }
+
+    /// 演示书架：一本 12 章的书，最后一章有正文（写进本机缓存，阅读器从缓存读）。
+    private func seedDemoLibrary(now: Double) {
+        let titles = ["雾港来信", "旧船票", "码头的灯", "账房先生", "第二个名字", "潮水", "守夜人", "空房间",
+                      "鸦片船", "沉默的证人", "风灯", "雾港夜渡"]
+        let book: [String: Any] = ["rel": "雾港纪事", "name": "雾港纪事", "kind": "book", "genre": "悬疑 · 民国",
+                                   "chapters": titles.count, "words": 48210, "last": now - 600_000, "indexed": false]
+        cache.store(CacheKey.books("webnovel"), json: JSON(any: ["books": [book]] as [String: Any]))
+        var list: [[String: Any]] = []
+        for (i, title) in titles.enumerated() {
+            let n = i + 1
+            list.append(["n": n, "name": "第\(String(format: "%04d", n))章-\(title).md",
+                         "path": "雾港纪事/正文/第\(n)章.md", "words": 3800 + n * 37, "mtime": now])
+        }
+        cache.store(CacheKey.chapters("webnovel", "雾港纪事"), json: JSON(any: ["chapters": list] as [String: Any]))
+        let text = [
+            "# 第十二章 雾港夜渡",
+            "入夜以后，雾从江面上一层层漫上来，先吞了对岸的灯，再吞了码头的缆桩。沈砚把旧船票折成两半，又展开，指腹在褪色的油墨上停了很久。",
+            "“末班渡船十一点开。”售票窗后面的老人没有抬头，“过了点，就得等明早。”",
+            "他没有答话。票根背面那行铅笔字是今天下午才浮出来的，像是有人在潮气里写给他看：灯塔，第三级台阶。",
+            "渡船靠岸时发出很长一声闷响。甲板上只有两个乘客，一个裹着灰呢大衣的女人，一个提着风灯的守夜人。风灯的光在雾里只照得见一臂远。",
+            "船离岸不久，守夜人忽然把灯举高了一点，照着沈砚的脸看了看，又放下。“你父亲当年也坐这班船。”他说，“也是这个时辰。”",
+            "沈砚握着船票的手指收紧了。江水在船底下推来推去，声音很低，像是谁在隔壁屋里压着嗓子说话。",
+            "对岸的灯塔一明一暗。他数着那光，数到第七下的时候，船票背面的字又变了：不要上岸。",
+        ].joined(separator: "\n")
+        let path = "雾港纪事/正文/第12章.md"
+        cache.store(CacheKey.file("webnovel", path), json: JSON(any: [
+            "path": path, "text": text, "mtime": now, "words": Fmt.countWords(text),
+        ] as [String: Any]))
     }
 }
 #endif

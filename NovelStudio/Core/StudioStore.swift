@@ -861,6 +861,7 @@ final class StudioStore {
         var query: [String: String] = [:]
         if let system, !system.isEmpty { query["system"] = system }
         let key = CacheKey.tasks(system?.isEmpty == false ? system : nil)
+        if demoMode { return cachedTasks(system: system) ?? [] }
         return try await api.get("/api/tasks", query: query, cacheKey: key)["tasks"].array.map(TaskItem.init(json:))
     }
 
@@ -881,7 +882,8 @@ final class StudioStore {
     }
 
     func loadBooks(_ system: String) async throws -> [Book] {
-        try await api.get("/api/books", query: ["system": system], cacheKey: CacheKey.books(system))["books"].array
+        if demoMode { return cachedBooks(system) ?? [] }
+        return try await api.get("/api/books", query: ["system": system], cacheKey: CacheKey.books(system))["books"].array
             .map { Book(system: system, json: $0) }
     }
 
@@ -890,7 +892,8 @@ final class StudioStore {
     }
 
     func loadChapters(system: String, book: String) async throws -> [Chapter] {
-        try await api.get("/api/chapters", query: ["system": system, "book": book],
+        if demoMode { return cachedChapters(system: system, book: book) ?? [] }
+        return try await api.get("/api/chapters", query: ["system": system, "book": book],
                           cacheKey: CacheKey.chapters(system, book))["chapters"].array.map(Chapter.init(json:))
     }
 
@@ -899,6 +902,7 @@ final class StudioStore {
     }
 
     func listFiles(system: String, path: String, all: Bool = false) async throws -> [FileEntry] {
+        if demoMode { return cachedFiles(system: system, path: path, all: all) ?? [] }
         var query = ["system": system, "path": path]
         if all { query["all"] = "1" }
         return try await api.get("/api/files", query: query, cacheKey: CacheKey.files(system, path, all: all))["entries"].array
@@ -915,7 +919,8 @@ final class StudioStore {
     }
 
     func readFile(system: String, path: String) async throws -> FileContent {
-        FileContent(json: try await api.get("/api/file", query: ["system": system, "path": path],
+        if demoMode, let cached = cachedFile(system: system, path: path) { return cached }
+        return FileContent(json: try await api.get("/api/file", query: ["system": system, "path": path],
                                             cacheKey: CacheKey.file(system, path), timeout: 60))
     }
 
