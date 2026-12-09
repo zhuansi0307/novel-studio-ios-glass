@@ -11,6 +11,7 @@ struct ChatView: View {
     @State private var applyNote = ""
     @State private var applying = false
     @State private var showRename = false
+    @State private var showEngine = false
     @State private var renameText = ""
     @State private var confirmDelete = false
     @State private var nearBottom = true
@@ -68,6 +69,11 @@ struct ChatView: View {
         } message: {
             Text("会连同运行记录和 AI 那边的对话记录一起删掉，不能恢复。")
         }
+        .sheet(isPresented: $showEngine) {
+            if let m = meta {
+                ChatEngineSheet(meta: m, initial: store.selection(for: m))
+            }
+        }
         .sheet(item: $applyTarget) { message in
             applySheet(message)
         }
@@ -82,7 +88,7 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    ChatInfoStrip(meta: m)
+                    ChatInfoStrip(meta: m) { showEngine = true }
                     if d.olderCount > 0 {
                         olderButton(d, proxy: proxy)
                     }
@@ -249,23 +255,10 @@ struct ChatView: View {
                     }
                     .disabled(m.running)
                 }
-                Menu {
-                    Picker("模型", selection: Binding(get: { m.model }, set: { model in Task { await store.update(chatId, ["model": model]) } })) {
-                        ForEach(modelOptions(current: m.model)) { option in
-                            Text(option.name).tag(option.id)
-                        }
-                    }
+                Button {
+                    showEngine = true
                 } label: {
-                    Label("模型：\(store.modelName(m.model))", systemImage: "cpu")
-                }
-                Menu {
-                    Picker("思考强度", selection: Binding(get: { m.effort }, set: { effort in Task { await store.update(chatId, ["effort": effort]) } })) {
-                        ForEach(store.efforts) { option in
-                            Text(option.name).tag(option.id)
-                        }
-                    }
-                } label: {
-                    Label("思考强度：\(m.effort.isEmpty ? "默认" : store.effortName(m.effort))", systemImage: "brain")
+                    Label("模型与写手：\(store.modelLabel(m))", systemImage: m.engine == "antigravity" ? "atom" : "cpu")
                 }
                 Section {
                     Button(m.pinned ? "取消置顶" : "置顶", systemImage: m.pinned ? "pin.slash" : "pin") {
@@ -292,14 +285,6 @@ struct ChatView: View {
         } label: {
             Image(systemName: "ellipsis")
         }
-    }
-
-    private func modelOptions(current: String) -> [NamedOption] {
-        var list = store.models
-        if !current.isEmpty && !list.contains(where: { $0.id == current }) {
-            list.append(NamedOption(id: current, name: current))
-        }
-        return list
     }
 
     // MARK: - 应用剧情建议
@@ -360,6 +345,7 @@ struct ChatView: View {
 struct ChatInfoStrip: View {
     @Environment(StudioStore.self) private var store
     let meta: ChatMeta
+    var onModel: () -> Void = {}
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -369,7 +355,13 @@ struct ChatInfoStrip: View {
                     if !meta.book.isEmpty {
                         GlassChip(text: meta.bookName, icon: "book.closed")
                     }
-                    GlassChip(text: store.modelLabel(meta), icon: "cpu")
+                    Button(action: onModel) {
+                        GlassChip(text: store.modelLabel(meta), icon: meta.engine == "antigravity" ? "atom" : "cpu",
+                                  tint: meta.engine == "antigravity" ? Color.purple : nil)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("点开修改模型与写手")
+                    GlassChip(text: "正文 " + store.writerDescription(meta.writer, system: meta.system), icon: "pencil.line")
                     if meta.isDiscussion {
                         GlassChip(text: "聊剧情", icon: "bubble.left.and.bubble.right", tint: .teal)
                     }

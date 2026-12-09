@@ -293,8 +293,7 @@ struct BookDetailView: View {
             Text("会作为固定任务排队执行，进度在「任务」和灵动岛里看。")
         }
         .sheet(isPresented: $showTask) {
-            NewTaskSheet(initialSystem: book.system, defaultModel: store.defaultModel, defaultEffort: store.defaultEffort,
-                         preset: ["book": book.rel, "count": "1"], type: "write")
+            NewTaskSheet(initialSystem: book.system, preset: ["book": book.rel, "count": "1"], type: "write")
         }
     }
 
@@ -462,7 +461,7 @@ struct BookDetailView: View {
             do {
                 let result = try await store.createTask(system: book.system, type: "write",
                                                         params: ["book": book.rel, "count": "1", "note": ""],
-                                                        model: store.defaultModel, effort: store.defaultEffort)
+                                                        selection: store.newSelection(system: book.system))
                 store.toast = result.position > 1 ? "已加入队列，排第 \(result.position) 位" : "开始写下一章"
             } catch {
                 store.report(error)

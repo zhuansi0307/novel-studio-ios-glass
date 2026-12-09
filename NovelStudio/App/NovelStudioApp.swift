@@ -83,7 +83,7 @@ struct MainTabView: View {
             RunningAccessory()
         }
         .sheet(isPresented: $store.showNewChat) {
-            NewChatSheet(preset: store.newChatPreset, defaultModel: store.defaultModel, defaultEffort: store.defaultEffort)
+            NewChatSheet(preset: store.newChatPreset)
         }
     }
 }

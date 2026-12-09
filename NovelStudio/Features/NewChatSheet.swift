@@ -7,19 +7,17 @@ struct NewChatSheet: View {
     @State private var system: String
     @State private var book: String
     @State private var mode: String
-    @State private var model: String
-    @State private var effort: String
+    @State private var selection = EngineSelection()
+    @State private var initialized = false
     @State private var text = ""
     @State private var books: [Book] = []
     @State private var loadingBooks = false
     @State private var busy = false
     @State private var errorText: String? = nil
-    init(preset: NewChatPreset?, defaultModel: String, defaultEffort: String) {
+    init(preset: NewChatPreset?) {
         _system = State(initialValue: preset?.system ?? "webnovel")
         _book = State(initialValue: preset?.book ?? "")
         _mode = State(initialValue: preset?.mode ?? "work")
-        _model = State(initialValue: defaultModel)
-        _effort = State(initialValue: defaultEffort)
     }
 
     var body: some View {
@@ -56,22 +54,6 @@ struct NewChatSheet: View {
                     }
                 }
 
-                Section("模型") {
-                    Picker("模型", selection: $model) {
-                        ForEach(store.models) { option in
-                            Text(option.name).tag(option.id)
-                        }
-                        if !store.models.contains(where: { $0.id == model }) {
-                            Text(model).tag(model)
-                        }
-                    }
-                    Picker("思考强度", selection: $effort) {
-                        ForEach(store.efforts) { option in
-                            Text(option.name).tag(option.id)
-                        }
-                    }
-                }
-
                 Section {
                     TextField(mode == "discussion" ? "想聊的剧情问题" : "比如：接着写下一章，节奏快一点", text: $text, axis: .vertical)
                         .lineLimit(3...8)
@@ -94,6 +76,9 @@ struct NewChatSheet: View {
                 } header: {
                     Text("第一句话（可空）")
                 }
+
+                // 主任务引擎默认用工作区设置（原创默认可能是 Antigravity）；正文写手默认沿用工作区
+                EngineSections(selection: $selection, system: system, showWriter: mode == "work", showPolish: false)
 
                 if let errorText {
                     Section {
@@ -118,6 +103,16 @@ struct NewChatSheet: View {
                 }
             }
             .task(id: system) { await loadBooks() }
+            .onAppear {
+                guard !initialized else { return }
+                selection = store.newSelection(system: system)
+                initialized = true
+            }
+            .onChange(of: system) {
+                // 换工作区：主任务引擎换成那边的默认，写手回到「沿用工作区默认」
+                selection.main = store.workspaceMain(system)
+                selection.writer = WriterConfig()
+            }
         }
         .presentationDetents([.large])
     }
@@ -143,7 +138,7 @@ struct NewChatSheet: View {
         errorText = nil
         Task {
             do {
-                let id = try await store.createChat(system: system, book: book, model: model, effort: effort, mode: mode, text: text)
+                let id = try await store.createChat(system: system, book: book, mode: mode, text: text, selection: selection)
                 dismiss()
                 store.openChat(id)
             } catch {

@@ -10,6 +10,11 @@ struct SettingsView: View {
     @State private var cacheBytes: Int? = nil
     @State private var clearing = false
 
+    private func engineSummary(_ system: String) -> String {
+        let main = store.workspaceMain(system)
+        return main.isAntigravity ? "Antigravity · " + store.agyName(main.model) : "Claude · " + store.modelName(store.defaultModel)
+    }
+
     private var appVersion: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
@@ -64,20 +69,23 @@ struct SettingsView: View {
                     Text("AI 在跑时，灵动岛显示当前步骤和计时，展开后可以直接停止。iOS 只允许 App 在前台和刚切到后台的一小段时间里刷新内容；锁屏久了计时照走，步骤会在下次打开 App 时补上。")
                 }
 
-                Section("新聊天默认") {
-                    Picker("模型", selection: $store.defaultModel) {
-                        ForEach(store.models) { option in
-                            Text(option.name).tag(option.id)
-                        }
-                        if !store.models.contains(where: { $0.id == store.defaultModel }) {
-                            Text(store.defaultModel).tag(store.defaultModel)
+                Section {
+                    ForEach(store.systems) { s in
+                        NavigationLink {
+                            WorkspaceDefaultsView(system: s.id)
+                        } label: {
+                            LabeledContent {
+                                Text(engineSummary(s.id))
+                                    .lineLimit(1)
+                            } label: {
+                                Label(s.short + "工作区", systemImage: s.id == "ohstory" ? "sparkles.rectangle.stack" : "book")
+                            }
                         }
                     }
-                    Picker("思考强度", selection: $store.defaultEffort) {
-                        ForEach(store.efforts) { option in
-                            Text(option.name).tag(option.id)
-                        }
-                    }
+                } header: {
+                    Text("模型与写手（工作区默认）")
+                } footer: {
+                    Text("新聊天和新任务默认用这里的主任务引擎（Claude Code 或 Antigravity CLI）和正文写手；和网页版共用，改了两边都生效。单个聊天点顶部的模型标签可以单独改。")
                 }
 
                 Section("阅读") {

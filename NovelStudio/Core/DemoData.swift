@@ -10,6 +10,16 @@ extension StudioStore {
         let now = Date().timeIntervalSince1970 * 1000
         let bootText = """
         {"seq": 1, "pollEpoch": "demo", "longContext": 150000,
+         "agyModels": [{"id": "gemini-4-neon-medium", "name": "Gemini 4 Neon (Medium)"}, {"id": "gemini-4-neon-high", "name": "Gemini 4 Neon (High)"},
+                       {"id": "claude-opus-5-5-high", "name": "Claude Opus 5.5 (High)"}],
+         "accounts": [{"id": "subscription", "name": "Claude 订阅"}], "defaultAccount": "subscription",
+         "writers": [{"id": "", "name": "沿用工作区默认"}, {"id": "claude", "name": "Claude Code"}, {"id": "antigravity", "name": "Antigravity CLI"},
+                     {"id": "gemini_web", "name": "Google AI Studio 网页"}, {"id": "gemini_browser", "name": "Google AI Studio 网页"}],
+         "geminiModels": [{"id": "", "name": "按设置默认"}, {"id": "自动", "name": "自动"}, {"id": "4 Hydrogen", "name": "4 Hydrogen"}, {"id": "4 Neon", "name": "4 Neon"}],
+         "geminiThinking": [{"id": "", "name": "按设置默认"}, {"id": "低", "name": "低"}, {"id": "中", "name": "中"}, {"id": "高", "name": "高"}],
+         "workspaceMains": {"webnovel": {"engine": "antigravity", "model": "gemini-4-neon-medium"}, "ohstory": {"engine": "claude", "model": ""}},
+         "workspaceWriters": {"webnovel": {"backend": "antigravity", "amodel": "gemini-4-neon-medium", "polish": {"backend": "antigravity", "model": "sonnet"}},
+                              "ohstory": {"backend": "claude", "polish": {"model": "sonnet"}}},
          "models": [{"id": "opus", "name": "Opus"}, {"id": "sonnet", "name": "Sonnet"}, {"id": "haiku", "name": "Haiku"}],
          "efforts": [{"id": "", "name": "默认"}, {"id": "high", "name": "高"}],
          "systems": {
@@ -25,7 +35,7 @@ extension StudioStore {
             "main": {"engine": "claude"}, "task": null, "updated": \(now - 20000), "created": \(now - 900000), "running": true, "queued": false, "ctx": 61000, "pinned": true,
             "writerProgress": {"phase": "generating"}},
            {"id": "b2c3d4e5f6a1", "title": "主角动机再讨论", "system": "webnovel", "book": "雾港纪事", "model": "sonnet", "effort": "", "mode": "discussion",
-            "main": {"engine": "claude"}, "task": null, "updated": \(now - 3600000), "created": \(now - 7200000), "running": false, "queued": false, "ctx": 22000, "pinned": false},
+            "main": {"engine": "antigravity", "model": "gemini-4-neon-medium"}, "task": null, "updated": \(now - 3600000), "created": \(now - 7200000), "running": false, "queued": false, "ctx": 22000, "pinned": false},
            {"id": "c3d4e5f6a1b2", "title": "长安旧梦 · 去 AI 味", "system": "ohstory", "book": "长篇/长安旧梦", "model": "opus", "effort": "", "mode": "work",
             "main": {"engine": "claude"}, "task": null, "updated": \(now - 86400000), "created": \(now - 90000000), "running": false, "queued": false, "ctx": 0, "pinned": false},
            {"id": "d4e5f6a1b2c3", "title": "写章节 · 雾港纪事", "system": "webnovel", "book": "雾港纪事", "model": "opus", "effort": "", "mode": "work",

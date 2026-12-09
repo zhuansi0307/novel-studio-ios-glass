@@ -26,6 +26,12 @@ VPS 上「写作台」（`vps-novel-studio/new/server.js`）的原生 iOS 客户
 - **渲染**：Markdown 解析结果缓存，AI 输出时只有正在写的那条重新解析；消息行做了等值比较，其余消息不重绘；往上翻看历史时不会被新输出拽回底部。
 - 同一地址同时只发一个请求；连接复用，省掉重复的 TLS 握手。
 
+**模型与写手（和网页版一致）**：
+
+- 主任务引擎可选 **Claude Code** 或 **Antigravity CLI**（Antigravity 模型列表来自服务器的 `agyModels`，「账户默认」= 不指定）。Claude 引擎下可选账号、模型、思考强度。
+- 正文写手：沿用工作区默认 / Claude Code / Antigravity CLI / Google AI Studio 网页，各自的模型与思考等级；手动润色写手同理。
+- 用在四个地方：聊天里点顶部的模型标签（或右上角菜单「模型与写手」）、新聊天、发起任务、设置里的「工作区默认」。工作区默认写到服务器的 `/api/settings/workspace-main` 和 `workspace-writer`，网页版同步生效。
+
 **液态玻璃与动效**：
 
 - 卡片点开时**缩放过渡**成详情页（聊天、任务、作品），返回时缩回卡片。

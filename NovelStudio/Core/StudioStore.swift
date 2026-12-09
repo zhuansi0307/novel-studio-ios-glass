@@ -75,6 +75,10 @@ final class StudioStore {
     var defaultEffort: String {
         didSet { UserDefaults.standard.set(defaultEffort, forKey: "pref.effort") }
     }
+    /// 新聊天默认用的 Claude 账号（空 = 服务器默认账号）。
+    var defaultAccount: String {
+        didSet { UserDefaults.standard.set(defaultAccount, forKey: "pref.account") }
+    }
     /// 启动后在后台预载最近几个聊天，点开就是最新的。
     var prefetchEnabled: Bool {
         didSet { UserDefaults.standard.set(prefetchEnabled, forKey: "pref.prefetch") }
@@ -111,6 +115,7 @@ final class StudioStore {
         notifyEnabled = d.bool(forKey: "pref.notify")
         defaultModel = d.string(forKey: "pref.model") ?? "opus"
         defaultEffort = d.string(forKey: "pref.effort") ?? ""
+        defaultAccount = d.string(forKey: "pref.account") ?? ""
         prefetchEnabled = d.bool(forKey: "pref.prefetch")
         offlineBooksEnabled = d.bool(forKey: "pref.offlineBooks")
         let token = StudioCredentials.token
@@ -174,9 +179,101 @@ final class StudioStore {
 
     func modelLabel(_ meta: ChatMeta) -> String {
         if meta.engine == "antigravity" {
-            return meta.mainModel.isEmpty ? "Antigravity" : "Antigravity · " + meta.mainModel
+            return "Antigravity · " + agyName(meta.mainModel)
         }
-        return modelName(meta.model) + (meta.effort.isEmpty ? "" : " · " + effortName(meta.effort))
+        let account = accounts.count > 1 ? accountName(meta.account) + " · " : ""
+        return account + modelName(meta.model) + (meta.effort.isEmpty ? "" : " · " + effortName(meta.effort))
+    }
+
+    // MARK: - 主任务引擎与写手
+
+    var agyModels: [NamedOption] { bootstrap?.agyModels ?? [] }
+    var accounts: [NamedOption] { bootstrap?.accounts ?? [] }
+    var geminiModels: [NamedOption] {
+        let list = bootstrap?.geminiModels ?? []
+        return list.isEmpty ? [NamedOption(id: "", name: "按设置默认")] : list
+    }
+    var geminiThinking: [NamedOption] {
+        let list = bootstrap?.geminiThinking ?? []
+        return list.isEmpty ? [NamedOption(id: "", name: "按设置默认")] : list
+    }
+    var writers: [NamedOption] {
+        let list = bootstrap?.writers ?? []
+        return list.isEmpty ? [NamedOption(id: "", name: "沿用工作区默认"), NamedOption(id: "claude", name: "Claude Code"),
+                               NamedOption(id: "antigravity", name: "Antigravity CLI"),
+                               NamedOption(id: "gemini_browser", name: "Google AI Studio 网页")] : list
+    }
+
+    func agyName(_ id: String) -> String {
+        id.isEmpty ? "账户默认" : (agyModels.first { $0.id == id }?.name ?? id)
+    }
+
+    func accountName(_ id: String) -> String {
+        let target = id.isEmpty ? (bootstrap?.defaultAccount ?? "") : id
+        return accounts.first { $0.id == target }?.name ?? accounts.first?.name ?? "默认账号"
+    }
+
+    /// 消息头上显示的模型名：Antigravity 的消息 model 字段是 Antigravity 模型 id。
+    func displayModel(_ id: String, engine: String) -> String {
+        engine == "antigravity" ? agyName(id) : modelName(id)
+    }
+
+    func workspaceMain(_ system: String) -> MainEngine { bootstrap?.workspaceMains[system] ?? MainEngine() }
+    func workspaceWriter(_ system: String) -> WriterConfig { bootstrap?.workspaceWriters[system] ?? WriterConfig() }
+
+    /// 和网页版一样的写手说明：空 backend 显示工作区默认的实际写手。
+    func writerDescription(_ w: WriterConfig, system: String) -> String {
+        let base = workspaceWriter(system)
+        let active = w.backend.isEmpty ? base : w
+        if WriterConfig.isBrowser(active.backend) {
+            let model = !active.gmodel.isEmpty ? active.gmodel : (!base.gmodel.isEmpty ? base.gmodel : "自动")
+            let thinking = !active.gthinking.isEmpty ? active.gthinking : (!base.gthinking.isEmpty ? base.gthinking : "低")
+            return "AI Studio 网页 · \(model) · \(thinking)档"
+        }
+        if active.backend == "antigravity" { return "Antigravity CLI · " + agyName(active.amodel) }
+        return "Claude Code · " + (active.cmodel.isEmpty ? "跟随主模型" : modelName(active.cmodel))
+    }
+
+    /// 新聊天 / 新任务的初始选择：主任务引擎用工作区默认，写手沿用工作区默认。
+    func newSelection(system: String) -> EngineSelection {
+        EngineSelection(main: workspaceMain(system), model: defaultModel, effort: defaultEffort,
+                        account: defaultAccount, writer: WriterConfig())
+    }
+
+    /// 工作区默认的完整选择（设置页编辑用）。
+    func workspaceSelection(system: String) -> EngineSelection {
+        EngineSelection(main: workspaceMain(system), model: defaultModel, effort: defaultEffort,
+                        account: defaultAccount, writer: workspaceWriter(system))
+    }
+
+    func selection(for meta: ChatMeta) -> EngineSelection {
+        EngineSelection(main: MainEngine(engine: meta.engine, model: meta.mainModel),
+                        model: meta.model.isEmpty ? defaultModel : meta.model, effort: meta.effort,
+                        account: meta.account, writer: meta.writer)
+    }
+
+    /// 改一个聊天的主任务引擎、模型和写手。出错时抛出，让设置面板留着。
+    func applySelection(_ id: String, _ selection: EngineSelection) async throws {
+        let j = try await api.call("POST", "/api/chats/\(id)/update", body: selection.fields)
+        let meta = ChatMeta(json: j["chat"])
+        if !meta.id.isEmpty { upsertMeta(meta, fromEvent: false) }
+    }
+
+    /// 保存工作区默认：主任务引擎和写手存到服务器（网页版同步生效），Claude 模型 / 强度 / 账号记在本机。
+    func saveWorkspaceDefaults(system: String, selection: EngineSelection) async throws {
+        let m = try await api.call("POST", "/api/settings/workspace-main", body: ["system": system, "main": selection.main.dict])
+        bootstrap?.workspaceMains[system] = MainEngine(json: m["main"])
+        let w = try await api.call("POST", "/api/settings/workspace-writer", body: ["system": system, "writer": selection.writer.dict])
+        bootstrap?.workspaceWriters[system] = WriterConfig(json: w["writer"])
+        defaultModel = selection.model
+        defaultEffort = selection.effort
+        defaultAccount = selection.account
+    }
+
+    func reloadAccounts() async {
+        guard let j = try? await api.call("GET", "/api/accounts") else { return }
+        bootstrap?.accounts = j["accounts"].array.map(NamedOption.init(json:)).filter { !$0.id.isEmpty }
+        if let d = j["default"].string { bootstrap?.defaultAccount = d }
     }
 
     private static let activeWriterPhases: Set<String> = ["preparing", "connecting", "calling", "sent", "generating", "retrying", "checking"]
@@ -368,6 +465,12 @@ final class StudioStore {
             lastAssistant[id] = nil
             activities.endMissing(keeping: Set(chats.map(\.id)))
             tasksVersion += 1
+        case "workspace-main":
+            bootstrap?.workspaceMains[data["system"].str] = MainEngine(json: data["main"])
+        case "workspace-writer":
+            bootstrap?.workspaceWriters[data["system"].str] = WriterConfig(json: data["writer"])
+        case "accounts":
+            Task { await reloadAccounts() }
         case "books":
             let system = data["system"].str
             booksVersion[system, default: 0] += 1
@@ -780,9 +883,12 @@ final class StudioStore {
         }
     }
 
-    func createChat(system: String, book: String, model: String, effort: String, mode: String, text: String) async throws -> String {
-        var body: [String: Any] = ["system": system, "book": book, "model": model, "effort": effort,
-                                   "mode": mode, "requestId": Self.requestId()]
+    func createChat(system: String, book: String, mode: String, text: String, selection: EngineSelection) async throws -> String {
+        var body = selection.fields
+        body["system"] = system
+        body["book"] = book
+        body["mode"] = mode
+        body["requestId"] = Self.requestId()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { body["text"] = trimmed }
         let j = try await api.call("POST", "/api/chats", body: body, timeout: 60)
@@ -865,10 +971,12 @@ final class StudioStore {
         return try await api.get("/api/tasks", query: query, cacheKey: key)["tasks"].array.map(TaskItem.init(json:))
     }
 
-    func createTask(system: String, type: String, params: [String: String], model: String, effort: String) async throws -> (id: String, position: Int) {
-        let j = try await api.call("POST", "/api/tasks", body: [
-            "system": system, "type": type, "params": params, "model": model, "effort": effort,
-        ], timeout: 60)
+    func createTask(system: String, type: String, params: [String: String], selection: EngineSelection) async throws -> (id: String, position: Int) {
+        var body = selection.fields
+        body["system"] = system
+        body["type"] = type
+        body["params"] = params
+        let j = try await api.call("POST", "/api/tasks", body: body, timeout: 60)
         let meta = ChatMeta(json: j["chat"])
         if !meta.id.isEmpty { upsertMeta(meta, fromEvent: false) }
         tasksVersion += 1

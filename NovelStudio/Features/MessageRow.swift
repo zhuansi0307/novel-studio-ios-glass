@@ -132,7 +132,8 @@ struct MessageRow: View, Equatable {
         HStack(spacing: 6) {
             Image(systemName: message.discussion ? "bubble.left.and.bubble.right.fill" : "sparkles")
                 .foregroundStyle(.tint)
-            Text(message.model.isEmpty ? "AI" : store.modelName(message.model))
+            Text(message.model.isEmpty ? (message.engine == "antigravity" ? "Antigravity" : "AI")
+                 : store.displayModel(message.model, engine: message.engine))
                 .font(.caption.weight(.semibold))
             if let account = message.account, !account.isEmpty {
                 Text("· " + account).font(.caption).foregroundStyle(.secondary).lineLimit(1)

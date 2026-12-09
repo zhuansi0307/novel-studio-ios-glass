@@ -58,6 +58,18 @@ struct Bootstrap {
     var tasks: [String: [TaskDef]]
     var longContext: Int
     var chats: [ChatMeta]
+    /// Antigravity CLI 可选模型。
+    var agyModels: [NamedOption]
+    /// Claude 账号（订阅或 Anthropic 兼容接口）。
+    var accounts: [NamedOption]
+    var defaultAccount: String
+    /// 正文写手后端。
+    var writers: [NamedOption]
+    /// 各工作区新聊天 / 新任务默认的主任务引擎和写手。
+    var workspaceMains: [String: MainEngine]
+    var workspaceWriters: [String: WriterConfig]
+    var geminiModels: [NamedOption]
+    var geminiThinking: [NamedOption]
 
     init(json j: JSON) {
         seq = j["seq"].int ?? 0
@@ -93,6 +105,14 @@ struct Bootstrap {
         }
         self.tasks = tasks
         chats = j["chats"].array.map(ChatMeta.init(json:))
+        agyModels = j["agyModels"].array.map(NamedOption.init(json:)).filter { !$0.id.isEmpty }
+        accounts = j["accounts"].array.map(NamedOption.init(json:)).filter { !$0.id.isEmpty }
+        defaultAccount = j["defaultAccount"].str
+        writers = j["writers"].array.map(NamedOption.init(json:))
+        workspaceMains = j["workspaceMains"].object.mapValues(MainEngine.init(json:))
+        workspaceWriters = j["workspaceWriters"].object.mapValues(WriterConfig.init(json:))
+        geminiModels = j["geminiModels"].array.map(NamedOption.init(json:))
+        geminiThinking = j["geminiThinking"].array.filter { !$0["disabled"].bool }.map(NamedOption.init(json:))
     }
 }
 
@@ -129,6 +149,8 @@ struct ChatMeta: Identifiable, Hashable {
     var ctx: Int
     var pinned: Bool
     var writerPhase: String?
+    var account: String
+    var writer: WriterConfig
 
     init(json j: JSON) {
         id = j["id"].str
@@ -150,6 +172,8 @@ struct ChatMeta: Identifiable, Hashable {
         ctx = j["ctx"].int ?? 0
         pinned = j["pinned"].bool
         writerPhase = j["writerProgress"]["phase"].string
+        account = j["account"].str
+        writer = WriterConfig(json: j["writer"])
     }
 
     var isDiscussion: Bool { mode == "discussion" }
@@ -163,7 +187,7 @@ struct ChatMeta: Identifiable, Hashable {
             "id": id, "title": title, "system": system, "book": book, "model": model, "effort": effort,
             "mode": mode, "main": ["engine": engine, "model": mainModel] as [String: Any],
             "updated": updated, "created": created, "running": running, "queued": queued,
-            "ctx": ctx, "pinned": pinned,
+            "ctx": ctx, "pinned": pinned, "account": account, "writer": writer.dict,
         ]
         if let taskType {
             var t: [String: Any] = ["type": taskType]

@@ -95,7 +95,7 @@ struct TasksTab: View {
             }
             .navigationDestination(for: Route.self) { RouteView(route: $0, zoom: zoom) }
             .sheet(isPresented: $showNew) {
-                NewTaskSheet(initialSystem: filter.isEmpty ? "webnovel" : filter, defaultModel: store.defaultModel, defaultEffort: store.defaultEffort)
+                NewTaskSheet(initialSystem: filter.isEmpty ? "webnovel" : filter)
             }
         }
     }
@@ -200,16 +200,14 @@ struct NewTaskSheet: View {
     @State private var values: [String: String] = [:]
     @State private var books: [Book] = []
     @State private var uploads: [FileEntry] = []
-    @State private var model: String
-    @State private var effort: String
+    @State private var selection = EngineSelection()
+    @State private var initialized = false
     @State private var busy = false
     @State private var uploading = false
     @State private var importing = false
     @State private var errorText: String? = nil
-    init(initialSystem: String, defaultModel: String, defaultEffort: String, preset: [String: String] = [:], type: String = "") {
+    init(initialSystem: String, preset: [String: String] = [:], type: String = "") {
         _system = State(initialValue: initialSystem)
-        _model = State(initialValue: defaultModel)
-        _effort = State(initialValue: defaultEffort)
         _values = State(initialValue: preset)
         _typeId = State(initialValue: type)
     }
@@ -247,21 +245,8 @@ struct NewTaskSheet: View {
                     }
                 }
 
-                Section("模型") {
-                    Picker("模型", selection: $model) {
-                        ForEach(store.models) { option in
-                            Text(option.name).tag(option.id)
-                        }
-                        if !store.models.contains(where: { $0.id == model }) {
-                            Text(model).tag(model)
-                        }
-                    }
-                    Picker("思考强度", selection: $effort) {
-                        ForEach(store.efforts) { option in
-                            Text(option.name).tag(option.id)
-                        }
-                    }
-                }
+                // 写章节这类任务才用得到正文写手
+                EngineSections(selection: $selection, system: system, showWriter: def?.writer ?? false, showPolish: false)
 
                 if let errorText {
                     Section {
@@ -286,7 +271,14 @@ struct NewTaskSheet: View {
                 }
             }
             .task(id: system) { await loadOptions() }
+            .onAppear {
+                guard !initialized else { return }
+                selection = store.newSelection(system: system)
+                initialized = true
+            }
             .onChange(of: system) {
+                selection.main = store.workspaceMain(system)
+                selection.writer = WriterConfig()
                 typeId = ""
                 values = [:]
             }
@@ -389,7 +381,7 @@ struct NewTaskSheet: View {
         }
         Task {
             do {
-                let result = try await store.createTask(system: system, type: def.id, params: params, model: model, effort: effort)
+                let result = try await store.createTask(system: system, type: def.id, params: params, selection: selection)
                 dismiss()
                 store.toast = result.position > 1 ? "已加入队列，排第 \(result.position) 位" : "任务已开始"
             } catch {
