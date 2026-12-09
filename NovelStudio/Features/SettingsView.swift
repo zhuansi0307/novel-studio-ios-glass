@@ -88,6 +88,28 @@ struct SettingsView: View {
                     Text("新聊天和新任务默认用这里的主任务引擎（Claude Code 或 Antigravity CLI）和正文写手；和网页版共用，改了两边都生效。单个聊天点顶部的模型标签可以单独改。")
                 }
 
+                Section {
+                    NavigationLink { AccountsView() } label: {
+                        Label("连接与账号", systemImage: "person.badge.key")
+                    }
+                    NavigationLink { WriterServicesView() } label: {
+                        Label("写手服务（AI Studio、Antigravity）", systemImage: "server.rack")
+                    }
+                    NavigationLink { RetrievalSettingsView(system: "webnovel") } label: {
+                        Label("原创检索", systemImage: "magnifyingglass")
+                    }
+                    NavigationLink { RetrievalSettingsView(system: "ohstory") } label: {
+                        Label("二创检索", systemImage: "magnifyingglass")
+                    }
+                    NavigationLink { PromptDocsView() } label: {
+                        Label("提示词（写手说明、润色提示词）", systemImage: "text.quote")
+                    }
+                } header: {
+                    Text("写作台设置")
+                } footer: {
+                    Text("这些设置存在服务器上，和网页版共用，改了两边都生效。")
+                }
+
                 Section("阅读") {
                     Stepper(value: $fontSize, in: 14...32, step: 1) {
                         Text("正文字号 \(Int(fontSize))")

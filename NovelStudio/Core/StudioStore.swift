@@ -1249,6 +1249,126 @@ final class StudioStore {
         api.cache.remove(CacheKey.file(system, path))
     }
 
+    // MARK: - 设置（和网页版共用服务器上的配置）
+
+    func loadServerSettings() async throws -> JSON {
+        try await api.get("/api/settings")
+    }
+
+    /// 检索服务等环境变量。密钥显示成掩码，原样传回表示不改。
+    func saveEnv(system: String, rows: [(key: String, value: String)]) async throws {
+        try await api.call("POST", "/api/settings/env", body: [
+            "system": system, "merge": true, "rows": rows.map { ["key": $0.key, "value": $0.value] },
+        ])
+    }
+
+    func loadAccountsList() async throws -> JSON {
+        try await api.get("/api/accounts")
+    }
+
+    /// 保存服务商账号（订阅账号是内置的，不在列表里）。
+    func saveAccounts(list: [[String: Any]], defaultId: String) async throws {
+        let j = try await api.call("POST", "/api/accounts", body: ["list": list, "default": defaultId], timeout: 60)
+        bootstrap?.accounts = j["accounts"].array.map(NamedOption.init(json:)).filter { !$0.id.isEmpty }
+        bootstrap?.defaultAccount = j["default"].str
+    }
+
+    /// 用这个账号真跑一次最短的调用，确认地址、密钥、模型都对（最多两分钟）。
+    func testAccount(id: String) async throws -> (ok: Bool, message: String) {
+        let j = try await api.call("POST", "/api/accounts/test", body: ["id": id], timeout: 150)
+        return (j["ok"].bool, j["message"].string ?? (j["ok"].bool ? "可以用" : "不可用"))
+    }
+
+    func checkAIStudio() async throws -> (ok: Bool, message: String) {
+        let j = try await api.call("POST", "/api/settings/gemini-check", body: [:], timeout: 60)
+        let status = j["status"].str
+        return (status == "ok" || status == "busy", j["message"].string ?? "检查失败")
+    }
+
+    /// 重新从服务器上的 Antigravity CLI 读模型列表。
+    func refreshAgyModels() async throws -> Int {
+        let j = try await api.call("POST", "/api/settings/antigravity-models", body: [:], timeout: 40)
+        let models = j["models"].array.map(NamedOption.init(json:)).filter { !$0.id.isEmpty }
+        bootstrap?.agyModels = models
+        return models.count
+    }
+
+    func aiStudioSchemas() async throws -> JSON {
+        try await api.get("/api/settings/ai-studio-structure", timeout: 60)["schemas"]
+    }
+
+    func loadPromptDocs() async throws -> [JSON] {
+        try await api.get("/api/settings/prompts")["prompts"].array
+    }
+
+    func savePromptDoc(id: String, text: String) async throws {
+        try await api.call("POST", "/api/settings/prompts", body: ["id": id, "text": text])
+    }
+
+    func resetPromptDoc(id: String) async throws {
+        try await api.call("POST", "/api/settings/prompts", body: ["id": id, "reset": true])
+    }
+
+    func loadPolishPrompt(system: String) async throws -> (text: String, revision: String) {
+        let j = try await api.get("/api/polish-prompt", query: ["system": system])
+        return (j["text"].str, j["revision"].str)
+    }
+
+    /// 保存润色提示词；别处改过时服务器回 409（版本号对不上）。
+    func savePolishPrompt(system: String, text: String, revision: String) async throws -> String {
+        let j = try await api.call("PUT", "/api/polish-prompt", body: ["system": system, "text": text, "revision": revision])
+        return j["revision"].str
+    }
+
+    /// 把自己写的规则追加到润色提示词的「## 选段提炼」小节（同网页版：已有的不重复写，冲突时读最新版再追加一次）。
+    func appendPolishRules(system: String, rules: [String]) async throws -> Int {
+        for attempt in 0..<2 {
+            let current = try await loadPolishPrompt(system: system)
+            let result = Self.appendRules(current.text, rules)
+            if result.added == 0 { return 0 }
+            do {
+                _ = try await savePolishPrompt(system: system, text: result.text, revision: current.revision)
+                return result.added
+            } catch let e as APIError where e.status == 409 && attempt == 0 {
+                continue
+            }
+        }
+        return 0
+    }
+
+    static func appendRules(_ text: String, _ rules: [String]) -> (text: String, added: Int) {
+        let heading = "## 选段提炼"
+        func normalized(_ rule: String) -> String {
+            var r = rule.trimmingCharacters(in: .whitespaces)
+            if r.hasPrefix("- ") || r.hasPrefix("* ") { r.removeFirst(2) }
+            while let last = r.last, "。！!".contains(last) || last.isWhitespace { r.removeLast() }
+            return r.trimmingCharacters(in: .whitespaces)
+        }
+        var existing = Set(text.components(separatedBy: "\n").map(normalized))
+        var added: [String] = []
+        for rule in rules {
+            let key = normalized(rule)
+            if key.isEmpty || existing.contains(key) { continue }
+            existing.insert(key)
+            added.append(rule)
+        }
+        guard !added.isEmpty else { return (text, 0) }
+        let bullets = added.map { "- " + $0 }.joined(separator: "\n")
+        var trimmed = text
+        while let last = trimmed.last, last.isWhitespace { trimmed.removeLast() }
+        var lines = trimmed.components(separatedBy: "\n")
+        guard let at = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == heading }) else {
+            return ([trimmed, heading, bullets].filter { !$0.isEmpty }.joined(separator: "\n\n") + "\n", added.count)
+        }
+        guard let next = lines.indices.first(where: { $0 > at && ($0 < lines.count) && lines[$0].range(of: #"^#{1,2}\s"#, options: .regularExpression) != nil }) else {
+            return (trimmed + "\n" + bullets + "\n", added.count)
+        }
+        var before = lines[..<next].joined(separator: "\n")
+        while let last = before.last, last.isWhitespace { before.removeLast() }
+        lines = Array(lines[next...])
+        return (before + "\n" + bullets + "\n\n" + lines.joined(separator: "\n") + "\n", added.count)
+    }
+
     func upload(system: String, dir: String, name: String, data: Data) async throws {
         try await api.call("POST", "/api/upload", body: [
             "system": system, "dir": dir, "name": name, "data": data.base64EncodedString(),

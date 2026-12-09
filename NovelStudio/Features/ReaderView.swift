@@ -18,6 +18,7 @@ struct ReaderView: View {
     @State private var lastOffset: CGFloat = 0
     @State private var pageTick = 0
     @State private var paragraphs: [String] = []
+    @State private var writingRule = false
     @AppStorage("reader.fontSize") private var fontSize: Double = 19
     @AppStorage("reader.serif") private var serif = true
     @Namespace private var ns
@@ -132,6 +133,9 @@ struct ReaderView: View {
         .animation(.smooth(duration: 0.3), value: index)
         .sensoryFeedback(.selection, trigger: pageTick)
         .task(id: index) { await load() }
+        .sheet(isPresented: $writingRule) {
+            PolishRuleSheet(system: system)
+        }
         .sheet(isPresented: $editing) {
             if let chapter {
                 NavigationStack {
@@ -240,6 +244,13 @@ struct ReaderView: View {
                                 .frame(width: 40, height: 36)
                         }
                         .disabled(chapter == nil || content == nil)
+                        Button {
+                            writingRule = true
+                        } label: {
+                            Image(systemName: "wand.and.stars")
+                                .frame(width: 40, height: 36)
+                        }
+                        .accessibilityLabel("写润色规则")
                     }
                     .buttonStyle(.plain)
                     .padding(.horizontal, 8)
