@@ -32,6 +32,7 @@ struct GalleryItem: Identifiable, Hashable {
 /// 画风：服务器的预设 + 自己写的。
 struct GalleryStyle: Identifiable, Hashable {
     let name: String
+    var group: String = ""
     let custom: Bool
     var id: String { name }
 }
@@ -92,7 +93,7 @@ extension StudioStore {
         galleryGeneratingStyle = j["generating"]["style"].str
         galleryError = j["error"].str
         if !j["styles"].isNull {
-            galleryStyles = j["styles"].array.map { GalleryStyle(name: $0["name"].str, custom: $0["custom"].bool) }
+            galleryStyles = j["styles"].array.map { GalleryStyle(name: $0["name"].str, group: $0["group"].str, custom: $0["custom"].bool) }
             gallerySelected = j["selected"].array.map(\.str)
         }
     }
@@ -103,10 +104,17 @@ extension StudioStore {
         saveGalleryStyles()
     }
 
+    /// 一组画风全选 / 全不选。
+    func setGalleryStyles(_ names: [String], selected: Bool) {
+        gallerySelected.removeAll { names.contains($0) }
+        if selected { gallerySelected += names }
+        saveGalleryStyles()
+    }
+
     func addCustomStyle(_ text: String) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !galleryStyles.contains(where: { $0.name == t }) else { return }
-        galleryStyles.append(GalleryStyle(name: t, custom: true))
+        galleryStyles.append(GalleryStyle(name: t, group: "自己写的", custom: true))
         gallerySelected.append(t)
         saveGalleryStyles()
     }

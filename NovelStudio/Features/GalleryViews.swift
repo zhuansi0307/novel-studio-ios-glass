@@ -335,47 +335,56 @@ struct GalleryStylePicker: View {
     @Environment(StudioStore.self) private var store
     @State private var adding = false
     @State private var draft = ""
+    @AppStorage("gallery.stylesExpanded") private var expanded = false
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("画风", systemImage: "paintpalette").font(.subheadline.weight(.semibold))
-                Spacer()
-                Text(store.gallerySelected.isEmpty ? "没选：从全部预设里随机" : "已选 \(store.gallerySelected.count) 种，每张随机挑一种")
+            Button {
+                withAnimation(.smooth) { expanded.toggle() }
+            } label: {
+                HStack {
+                    Label("画风", systemImage: "paintpalette").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(store.gallerySelected.isEmpty ? "没选：全部随机" : "已选 \(store.gallerySelected.count) 种")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .rotationEffect(.degrees(expanded ? 180 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            if !expanded {
+                Text(store.gallerySelected.isEmpty ? "每张从全部预设画风里随机挑一种。点开可以选。" : store.gallerySelected.joined(separator: "、"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
-            FlowLayout(spacing: 8) {
-                ForEach(store.galleryStyles) { style in
-                    let on = store.gallerySelected.contains(style.name)
-                    Button {
-                        withAnimation(.snappy) { store.toggleGalleryStyle(style.name) }
-                    } label: {
-                        HStack(spacing: 4) {
-                            if on { Image(systemName: "checkmark").font(.caption2.bold()) }
-                            Text(style.name).lineLimit(1)
+            if expanded {
+            ForEach(groups, id: \.name) { group in
+                if groups.count > 1 {
+                    HStack {
+                        Text(group.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Spacer()
+                        let names = group.styles.map(\.name)
+                        let all = names.allSatisfy { store.gallerySelected.contains($0) }
+                        Button(all ? "全不选" : "全选") {
+                            withAnimation(.snappy) { store.setGalleryStyles(names, selected: !all) }
                         }
-                        .font(.footnote)
-                        .foregroundStyle(on ? Color.white : Color.primary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background {
-                            Capsule().fill(on ? Color.accentColor : Color.primary.opacity(0.07))
-                        }
+                        .font(.caption)
+                        .buttonStyle(.pressable)
                     }
-                    .buttonStyle(.pressable)
-                    .contextMenu {
-                        Button("用这个画风画一张", systemImage: "paintbrush.pointed") {
-                            Task { await store.generateGalleryNow(style: style.name) }
-                        }
-                        if style.custom {
-                            Button("删除这个画风", systemImage: "trash", role: .destructive) {
-                                withAnimation(.snappy) { store.removeCustomStyle(style.name) }
-                            }
-                        }
+                    .padding(.top, 2)
+                }
+                FlowLayout(spacing: 8) {
+                    ForEach(group.styles) { style in
+                        chip(style)
                     }
                 }
+            }
+            FlowLayout(spacing: 8) {
                 Button {
                     withAnimation(.snappy) { adding = true }
                     focused = true
@@ -402,12 +411,58 @@ struct GalleryStylePicker: View {
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
-            Text("长按画风可以直接用它画一张；自己写的长按可删除。换了画风后，备好的那张如果不是新画风，会收进图库并按新画风重画。")
+            Text("可以多选，每张从选中的里随机挑一种。长按画风可以直接用它画一张；自己写的长按可删除。换了画风后，备好的那张如果不是新画风，会收进图库并按新画风重画。")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+            }
         }
         .padding(14)
         .cardSurface(22)
+    }
+
+    @ViewBuilder
+    private func chip(_ style: GalleryStyle) -> some View {
+        let on = store.gallerySelected.contains(style.name)
+        Button {
+            withAnimation(.snappy) { store.toggleGalleryStyle(style.name) }
+        } label: {
+            HStack(spacing: 4) {
+                if on { Image(systemName: "checkmark").font(.caption2.bold()) }
+                Text(style.name).lineLimit(1)
+            }
+            .font(.footnote)
+            .foregroundStyle(on ? Color.white : Color.primary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background {
+                Capsule().fill(on ? Color.accentColor : Color.primary.opacity(0.07))
+            }
+        }
+        .buttonStyle(.pressable)
+        .contextMenu {
+            Button("用这个画风画一张", systemImage: "paintbrush.pointed") {
+                Task { await store.generateGalleryNow(style: style.name) }
+            }
+            if style.custom {
+                Button("删除这个画风", systemImage: "trash", role: .destructive) {
+                    withAnimation(.snappy) { store.removeCustomStyle(style.name) }
+                }
+            }
+        }
+    }
+
+    private struct StyleGroup { let name: String; let styles: [GalleryStyle] }
+
+    /// 按服务器给的顺序分组；老服务器没给分组就是一组
+    private var groups: [StyleGroup] {
+        var order: [String] = []
+        var map: [String: [GalleryStyle]] = [:]
+        for style in store.galleryStyles {
+            let g = style.group.isEmpty ? "画风" : style.group
+            if map[g] == nil { order.append(g) }
+            map[g, default: []].append(style)
+        }
+        return order.map { StyleGroup(name: $0, styles: map[$0] ?? []) }
     }
 
     private func add() {
