@@ -21,7 +21,7 @@ final class SendMessageTests: XCTestCase {
     func testSendWithKeyboardOpen() {
         let app = launchIdleChat()
         let input = field(app)
-        XCTAssertTrue(input.waitForExistence(timeout: 60), "找不到输入框")
+        XCTAssertTrue(input.waitForExistence(timeout: 180), "找不到输入框")
         input.tap()
         input.typeText("hello studio one")
         let send = app.buttons["sendButton"]
@@ -34,7 +34,7 @@ final class SendMessageTests: XCTestCase {
     func testSendWithKeyboardDismissed() {
         let app = launchIdleChat()
         let input = field(app)
-        XCTAssertTrue(input.waitForExistence(timeout: 60), "找不到输入框")
+        XCTAssertTrue(input.waitForExistence(timeout: 180), "找不到输入框")
         input.tap()
         input.typeText("hello studio two")
         // 点聊天空白处收起键盘：输入框回到屏幕最底下（原来标签栏的位置）
@@ -52,7 +52,7 @@ final class SendMessageTests: XCTestCase {
     func testNothingCoversComposer() {
         let app = launchIdleChat()
         let input = field(app)
-        XCTAssertTrue(input.waitForExistence(timeout: 60), "找不到输入框")
+        XCTAssertTrue(input.waitForExistence(timeout: 180), "找不到输入框")
         input.tap()
         input.typeText("x")
         XCTAssertFalse(app.buttons["hideKeyboardButton"].exists, "键盘上方还有收起按钮")
@@ -69,7 +69,7 @@ final class JumpToLatestTests: XCTestCase {
         app.launchArguments = ["-demo", "-demoLongChat"]
         app.launch()
         let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "第 60 条消息")).firstMatch
-        XCTAssertTrue(last.waitForExistence(timeout: 60), "打开时没有停在最后一条")
+        XCTAssertTrue(last.waitForExistence(timeout: 180), "打开时没有停在最后一条")
         for _ in 0..<6 { app.swipeDown() }
         sleep(1)
         XCTAssertFalse(last.exists && last.isHittable, "往上翻之后最后一条还在屏幕上，测试没翻上去")

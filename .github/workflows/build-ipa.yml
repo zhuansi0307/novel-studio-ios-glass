@@ -3,6 +3,11 @@ name: Build unsigned IPA
 on:
   push:
     branches: [main, 'claude/**']
+    # 只改测试、冒烟流程或说明时不用重新出包
+    paths-ignore:
+      - 'NovelStudioUITests/**'
+      - '.github/workflows/smoke.yml'
+      - 'README.md'
   workflow_dispatch:
 
 permissions:
