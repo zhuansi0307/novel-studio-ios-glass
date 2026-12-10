@@ -60,6 +60,7 @@ struct EngineSections: View {
                  ? "规划、审查、提交由 Antigravity CLI 执行。换引擎后 AI 那边会开新对话，并带上最近几条聊天。"
                  : "规划、审查、提交由 Claude Code 执行。套餐账号只认 Opus / Sonnet / Haiku 三档。")
         }
+        .glassRows()
         .animation(.smooth(duration: 0.25), value: selection.main.engine)
     }
 
@@ -118,6 +119,7 @@ struct EngineSections: View {
         } footer: {
             Text("正文生效写手：" + store.writerDescription(selection.writer, system: system))
         }
+        .glassRows()
         .animation(.smooth(duration: 0.25), value: selection.writer.backend)
     }
 
@@ -157,6 +159,7 @@ struct EngineSections: View {
         } footer: {
             Text("用 /polish 主动发起润色时使用。")
         }
+        .glassRows()
         .animation(.smooth(duration: 0.25), value: selection.writer.polish.backend)
     }
 
@@ -211,6 +214,7 @@ struct ChatEngineSheet: View {
                             .font(.footnote)
                             .foregroundStyle(.orange)
                     }
+                    .glassRows()
                 }
                 EngineSections(selection: $selection, system: meta.system)
                     .disabled(meta.queued)
@@ -218,6 +222,7 @@ struct ChatEngineSheet: View {
                     Section {
                         Text(errorText).foregroundStyle(.red)
                     }
+                    .glassRows()
                 }
             }
             .navigationTitle("模型与写手")
@@ -272,10 +277,11 @@ struct WorkspaceDefaultsView: View {
                 Section {
                     Text(errorText).foregroundStyle(.red)
                 }
+                .glassRows()
             }
         }
         .scrollContentBackground(.hidden)
-        .background { AmbientBackground() }
+        .ambientBackground()
         .navigationTitle(store.systemShort(system) + "工作区默认")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

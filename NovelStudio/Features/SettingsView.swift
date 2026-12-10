@@ -52,6 +52,7 @@ struct SettingsView: View {
                         Task { await store.start() }
                     }
                 }
+                .glassRows()
 
                 Section {
                     Toggle(isOn: $store.liveActivitiesEnabled) {
@@ -70,6 +71,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("AI 在跑时，灵动岛显示当前步骤和计时，展开后可以直接停止。iOS 只允许 App 在前台和刚切到后台的一小段时间里刷新内容；锁屏久了计时照走，步骤会在下次打开 App 时补上。")
                 }
+                .glassRows()
 
                 Section {
                     ForEach(store.systems) { s in
@@ -89,6 +91,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("新聊天和新任务默认用这里的主任务引擎（Claude Code 或 Antigravity CLI）和正文写手；和网页版共用，改了两边都生效。单个聊天点顶部的模型标签可以单独改。")
                 }
+                .glassRows()
 
                 Section {
                     NavigationLink { AccountsView() } label: {
@@ -111,6 +114,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("这些设置存在服务器上，和网页版共用，改了两边都生效。")
                 }
+                .glassRows()
 
                 Section("外观") {
                     Picker("外观", selection: $theme) {
@@ -120,6 +124,7 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                 }
+                .glassRows()
 
                 Section {
                     Toggle("每次打开换上新插画", isOn: $galleryReveal)
@@ -144,6 +149,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("服务器用 Gemini 网页按人物卡画插画（不画主角），始终备好一张新的。每次打开直接换成背景，不挡界面：背景先清晰，透过玻璃能看清，一两秒后像 iOS 桌面一样慢慢模糊下去；换上后就在后台画下一张。喜欢的在图库里点「用作背景」固定，固定后不再自动换。图都存在本机。")
                 }
+                .glassRows()
 
                 Section("阅读") {
                     Stepper(value: $fontSize, in: 14...32, step: 1) {
@@ -151,6 +157,7 @@ struct SettingsView: View {
                     }
                     Toggle("衬线字体（宋体风格）", isOn: $serif)
                 }
+                .glassRows()
 
                 Section {
                     Toggle(isOn: $liveBackground) {
@@ -190,6 +197,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("聊天记录、书架、章节和文件都存在本机：打开先显示缓存，后台再同步最新内容，断网也能看。缓存不设上限，系统空间紧张时也不会被清掉，只有点「清除缓存」或退出登录才删。「所有作品自动离线」会在后台把每本书的章节都下到本机，之后只下新写的和改过的章；AI 写完新章几秒后自动下好。流动背景在系统开启「减弱动态效果」时自动静止。")
                 }
+                .glassRows()
 
                 Section {
                     Button("退出登录", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
@@ -198,9 +206,10 @@ struct SettingsView: View {
                 } footer: {
                     Text("版本 \(appVersion)")
                 }
+                .glassRows()
             }
             .scrollContentBackground(.hidden)
-            .background { AmbientBackground() }
+            .ambientBackground()
             .navigationTitle("设置")
             .confirmationDialog("退出登录？", isPresented: $confirmLogout, titleVisibility: .visible) {
                 Button("退出", role: .destructive) { store.logout() }
@@ -251,6 +260,7 @@ struct SearchTab: View {
                             }
                         }
                     }
+                    .glassRows()
                 }
                 Section(q.isEmpty ? "最近的聊天与任务" : "聊天与任务") {
                     ForEach(matchingChats) { chat in
@@ -270,9 +280,10 @@ struct SearchTab: View {
                         }
                     }
                 }
+                .glassRows()
             }
             .scrollContentBackground(.hidden)
-            .background { AmbientBackground() }
+            .ambientBackground()
             .navigationTitle("搜索")
             .searchable(text: $query, prompt: "聊天标题、作品名")
             .navigationDestination(for: Route.self) { RouteView(route: $0) }

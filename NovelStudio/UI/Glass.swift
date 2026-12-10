@@ -523,3 +523,24 @@ extension View {
         modifier(CardSurface(shape: Circle(), tint: tint))
     }
 }
+
+extension View {
+    /// 页面背景：挂在导航容器上，铺满整屏（包括标签栏、输入框后面），不会被 safeAreaInset 截断露出白底
+    func ambientBackground() -> some View {
+        containerBackground(for: .navigation) { AmbientBackground() }
+    }
+
+    /// 列表 / 表单的行背景换成半透明磨砂玻璃，透出背后的插画
+    func glassRows() -> some View {
+        listRowBackground(GlassRowBackground())
+    }
+}
+
+struct GlassRowBackground: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .overlay(Color.white.opacity(scheme == .dark ? 0.03 : 0.12))
+    }
+}

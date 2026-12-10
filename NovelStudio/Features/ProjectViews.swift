@@ -46,11 +46,13 @@ struct ChapterInfoView: View {
                     }
                 }
             }
+            .glassRows()
 
             if records.isEmpty {
                 Section("写手记录") {
                     Text("无写手记录").foregroundStyle(.secondary)
                 }
+                .glassRows()
             } else {
                 Section {
                     ForEach(records) { record in
@@ -94,10 +96,11 @@ struct ChapterInfoView: View {
                         .padding(.top, 6)
                     }
                 }
+                .glassRows()
             }
         }
         .scrollContentBackground(.hidden)
-        .background { AmbientBackground() }
+        .ambientBackground()
         .navigationTitle("章节资料")
         .navigationBarTitleDisplayMode(.inline)
         .detailScreen()
@@ -292,7 +295,7 @@ struct VersionsView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
         }
-        .background { AmbientBackground() }
+        .ambientBackground()
         .navigationTitle("版本与修改记录")
         .navigationBarTitleDisplayMode(.inline)
         .detailScreen()
@@ -583,9 +586,11 @@ struct VersionDetailView: View {
                     Button(v.label, systemImage: "square.and.arrow.down") { download(v.key, label: v.label) }
                 }
             }
+            .glassRows()
             Section {
                 Button("删除这份记录", systemImage: "trash", role: .destructive) { confirmDelete = true }
             }
+            .glassRows()
         } label: {
             Image(systemName: "ellipsis")
         }
@@ -905,7 +910,7 @@ struct FileHistoryView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
-        .background { AmbientBackground() }
+        .ambientBackground()
         .navigationTitle(fileName + " · 修改记录")
         .navigationBarTitleDisplayMode(.inline)
         .detailScreen()
@@ -1245,7 +1250,7 @@ struct AnalysisView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
         }
-        .background { AmbientBackground() }
+        .ambientBackground()
         .navigationTitle(book.isEmpty ? "拆文库" : "拆解")
         .navigationBarTitleDisplayMode(.inline)
         .detailScreen()

@@ -87,7 +87,7 @@ struct ChatsTab: View {
                 .animation(.smooth(duration: 0.35), value: visibleChats.map(\.id))
                 .animation(.smooth(duration: 0.35), value: store.showingCache)
             }
-            .background { AmbientBackground() }
+            .ambientBackground()
             .navigationTitle(selecting ? "已选 \(selected.count) 个" : "聊天")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

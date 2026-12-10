@@ -39,6 +39,7 @@ struct NewChatSheet: View {
                 } footer: {
                     Text(mode == "discussion" ? "聊剧情只读不写，讨论满意后可以一键「按建议修改」。" : "工作模式下 AI 会直接读写项目文件。")
                 }
+                .glassRows()
 
                 Section("作品") {
                     Picker("作品", selection: $book) {
@@ -54,6 +55,7 @@ struct NewChatSheet: View {
                         ProgressView()
                     }
                 }
+                .glassRows()
 
                 Section {
                     TextField(mode == "discussion" ? "想聊的剧情问题" : "比如：接着写下一章，节奏快一点", text: $text, axis: .vertical)
@@ -77,6 +79,7 @@ struct NewChatSheet: View {
                 } header: {
                     Text("第一句话（可空）")
                 }
+                .glassRows()
 
                 // 主任务引擎默认用工作区设置（原创默认可能是 Antigravity）；正文写手默认沿用工作区
                 EngineSections(selection: $selection, system: system, showWriter: mode == "work", showPolish: false)
@@ -85,6 +88,7 @@ struct NewChatSheet: View {
                     Section {
                         Text(errorText).foregroundStyle(.red)
                     }
+                    .glassRows()
                 }
             }
             .navigationTitle("新聊天")

@@ -75,7 +75,7 @@ struct LibraryTab: View {
                 .animation(.smooth(duration: 0.35), value: books.map(\.id))
                 .animation(.smooth(duration: 0.35), value: store.showingCache)
             }
-            .background { AmbientBackground() }
+            .ambientBackground()
             .navigationTitle("作品")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -290,7 +290,7 @@ struct BookDetailView: View {
             .animation(.smooth(duration: 0.3), value: tab)
             .animation(.smooth(duration: 0.3), value: downloading)
         }
-        .background { AmbientBackground() }
+        .ambientBackground()
         .navigationTitle(book.name)
         .navigationBarTitleDisplayMode(.inline)
         .detailScreen()
@@ -606,6 +606,7 @@ struct DeleteBookSheet: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .glassRows()
                 Section {
                     TextField(book.name, text: $typed)
                         .textInputAutocapitalization(.never)
@@ -613,8 +614,10 @@ struct DeleteBookSheet: View {
                 } header: {
                     Text("确认请输入书名：\(book.name)")
                 }
+                .glassRows()
                 if let errorText {
                     Section { Text(errorText).foregroundStyle(.red) }
+                    .glassRows()
                 }
             }
             .navigationTitle(isRef ? "删除原著" : "删除作品")

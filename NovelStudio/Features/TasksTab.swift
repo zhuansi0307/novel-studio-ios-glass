@@ -56,7 +56,7 @@ struct TasksTab: View {
                 .animation(.smooth(duration: 0.35), value: tasks.map(\.id))
                 .animation(.smooth(duration: 0.35), value: store.showingCache)
             }
-            .background { AmbientBackground() }
+            .ambientBackground()
             .navigationTitle("任务")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -226,6 +226,7 @@ struct NewTaskSheet: View {
                     }
                     .pickerStyle(.segmented)
                 }
+                .glassRows()
 
                 Section {
                     Picker("任务", selection: Binding(get: { def?.id ?? "" }, set: { typeId = $0 })) {
@@ -236,6 +237,7 @@ struct NewTaskSheet: View {
                 } footer: {
                     if let def { Text(def.desc) }
                 }
+                .glassRows()
 
                 if let def {
                     Section("参数") {
@@ -243,6 +245,7 @@ struct NewTaskSheet: View {
                             fieldView(field)
                         }
                     }
+                    .glassRows()
                 }
 
                 // 写章节这类任务才用得到正文写手
@@ -252,6 +255,7 @@ struct NewTaskSheet: View {
                     Section {
                         Text(errorText).foregroundStyle(.red)
                     }
+                    .glassRows()
                 }
             }
             .navigationTitle("发起任务")

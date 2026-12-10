@@ -84,6 +84,7 @@ struct AccountsView: View {
             } footer: {
                 Text("可以保存多个账号。聊天和任务在「模型与写手」里选账号。")
             }
+            .glassRows()
 
             ForEach($accounts) { $a in
                 Section {
@@ -110,6 +111,7 @@ struct AccountsView: View {
                 } header: {
                     Text(a.name.isEmpty ? "服务商账号" : a.name)
                 }
+                .glassRows()
             }
 
             Section {
@@ -119,13 +121,15 @@ struct AccountsView: View {
             } footer: {
                 Text("火山方舟两种套餐的地址和密钥不能混用：Coding Plan 用 https://ark.cn-beijing.volces.com/api/coding；Agent Plan 用 …/api/plan，模型可填 ark-code-latest。")
             }
+            .glassRows()
 
             if let errorText {
                 Section { Text(errorText).foregroundStyle(.red) }
+                .glassRows()
             }
         }
         .scrollContentBackground(.hidden)
-        .background { AmbientBackground() }
+        .ambientBackground()
         .navigationTitle("连接与账号")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -259,6 +263,7 @@ struct WriterServicesView: View {
             } footer: {
                 Text("原创和二创共用服务器上的 AI Studio 网页登录，使用网页额度。")
             }
+            .glassRows()
 
             Section {
                 DisclosureGroup("输入模板与输出格式") {
@@ -284,6 +289,7 @@ struct WriterServicesView: View {
                     Link("打开 AI Studio Playground ↗", destination: URL(string: "https://aistudio.google.com/prompts/new_chat")!)
                 }
             }
+            .glassRows()
 
             Section {
                 LabeledContent("可选模型", value: "\(store.agyModels.count) 个")
@@ -301,9 +307,10 @@ struct WriterServicesView: View {
             } footer: {
                 Text("正文和润色可以各自选择 Antigravity 模型。")
             }
+            .glassRows()
         }
         .scrollContentBackground(.hidden)
-        .background { AmbientBackground() }
+        .ambientBackground()
         .navigationTitle("写手服务")
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadTimeout() }
@@ -405,20 +412,23 @@ struct RetrievalSettingsView: View {
                         if !Self.advanced.contains(row.key) { field($row) }
                     }
                 }
+                .glassRows()
                 if rows.contains(where: { Self.advanced.contains($0.key) }) {
                     Section("高级设置") {
                         ForEach($rows) { $row in
                             if Self.advanced.contains(row.key) { field($row) }
                         }
                     }
+                    .glassRows()
                 }
                 if let errorText {
                     Section { Text(errorText).foregroundStyle(.red) }
+                    .glassRows()
                 }
             }
         }
         .scrollContentBackground(.hidden)
-        .background { AmbientBackground() }
+        .ambientBackground()
         .navigationTitle(system == "webnovel" ? "原创检索" : "二创检索")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -499,6 +509,7 @@ struct PromptDocsView: View {
             } footer: {
                 Text("主动发起润色（/polish 章号）时使用。在阅读器里「写润色规则」写下的规则会追加到「## 选段提炼」。")
             }
+            .glassRows()
             Section {
                 if !loaded { ProgressView() }
                 ForEach(docs, id: \.self) { d in
@@ -522,9 +533,10 @@ struct PromptDocsView: View {
             } footer: {
                 Text("每次实际发出的完整内容可以在「作品 → 章节资料 → 写手记录」查看。")
             }
+            .glassRows()
         }
         .scrollContentBackground(.hidden)
-        .background { AmbientBackground() }
+        .ambientBackground()
         .navigationTitle("提示词")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
@@ -764,6 +776,7 @@ struct PolishRuleSheet: View {
                 } header: {
                     Text("选段")
                 }
+                .glassRows()
                 Section {
                     TextField("例如：遇到连续三个以上的比喻时，只保留最贴切的一个。每行一条。", text: $rules, axis: .vertical)
                         .lineLimit(3...8)
@@ -774,8 +787,10 @@ struct PolishRuleSheet: View {
                 } footer: {
                     Text("规则会追加到\(system == "webnovel" ? "原创" : "二创")润色提示词的「## 选段提炼」小节，已有的同一条不会重复写。")
                 }
+                .glassRows()
                 if let errorText {
                     Section { Text(errorText).foregroundStyle(.red) }
+                    .glassRows()
                 }
             }
             .navigationTitle("写润色规则")

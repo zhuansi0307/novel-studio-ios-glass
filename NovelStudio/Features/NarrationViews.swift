@@ -538,6 +538,7 @@ struct CastSheet: View {
                     .disabled(busy || dialogue.isEmpty)
                     if !message.isEmpty { Text(message).font(.footnote).foregroundStyle(.orange) }
                 }
+                .glassRows()
                 Section("角色音色") {
                     ForEach(roleNames, id: \.self) { name in
                         Picker(name, selection: Binding(get: { roles[name] ?? "Kore" }, set: { roles[name] = $0 })) {
@@ -552,6 +553,7 @@ struct CastSheet: View {
                             .disabled(newRole.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
+                .glassRows()
                 Section("对白分配") {
                     if dialogue.isEmpty {
                         Text("这一章没找到带引号的对白。").foregroundStyle(.secondary)
@@ -571,6 +573,7 @@ struct CastSheet: View {
                         }
                     }
                 }
+                .glassRows()
             }
             .navigationTitle("角色与音色")
             .navigationBarTitleDisplayMode(.inline)
@@ -662,6 +665,7 @@ struct NarrationKeySheet: View {
                     }
                     if !model.isEmpty { LabeledContent("朗读模型", value: model) }
                 }
+                .glassRows()
                 Section {
                     SecureField("Google AI Studio API Key", text: $key)
                         .textInputAutocapitalization(.never)
@@ -669,8 +673,10 @@ struct NarrationKeySheet: View {
                 } footer: {
                     Text("密钥保存在 VPS，用于 Google 角色识别和朗读。")
                 }
+                .glassRows()
                 if let errorText {
                     Section { Text(errorText).foregroundStyle(.red) }
+                    .glassRows()
                 }
             }
             .navigationTitle("朗读设置")

@@ -43,7 +43,7 @@ struct ChatView: View {
             }
         }
         .animation(.smooth(duration: 0.25), value: detail == nil)
-        .background { AmbientBackground() }
+        .ambientBackground()
         .navigationTitle(meta?.title ?? "聊天")
         .navigationBarTitleDisplayMode(.inline)
         .detailScreen()
@@ -360,11 +360,13 @@ struct ChatView: View {
                         Task { await store.loadChat(chatId) }
                     }
                 }
+                .glassRows()
                 Section {
                     Button("永久删除…", systemImage: "trash", role: .destructive) {
                         confirmDelete = true
                     }
                 }
+                .glassRows()
             }
         } label: {
             Image(systemName: "ellipsis")
@@ -392,6 +394,7 @@ struct ChatView: View {
                 } header: {
                     Text("要应用的建议")
                 }
+                .glassRows()
                 Section {
                     TextField("比如：只改大纲和人物卡，正文不动", text: $applyNote, axis: .vertical)
                         .lineLimit(2...6)
@@ -400,6 +403,7 @@ struct ChatView: View {
                 } footer: {
                     Text("会新开一个执行聊天，先核对项目现状，再按范围修改大纲、设定和人物资料。")
                 }
+                .glassRows()
             }
             .navigationTitle("按建议修改")
             .navigationBarTitleDisplayMode(.inline)
@@ -504,6 +508,7 @@ struct BindBookSheet: View {
                 } footer: {
                     Text("绑定作品后，发消息时会自动告诉 AI 作品目录在哪。")
                 }
+                .glassRows()
             }
             .navigationTitle("绑定作品")
             .navigationBarTitleDisplayMode(.inline)

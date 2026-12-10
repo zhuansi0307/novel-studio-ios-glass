@@ -93,7 +93,7 @@ struct GalleryView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
-        .background { AmbientBackground() }
+        .ambientBackground()
         .navigationTitle("插画图库")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -107,6 +107,7 @@ struct GalleryView: View {
                             Button(style.name) { Task { await store.generateGalleryNow(style: style.name) } }
                         }
                     }
+                    .glassRows()
                 } label: {
                     Label("再画一张", systemImage: "paintbrush.pointed")
                 }
@@ -446,90 +447,93 @@ struct FlowLayout: Layout {
     }
 }
 
-// MARK: - 双指张开看清背景：界面跟着手指放大淡出，背景从模糊变清晰；捏合 / 下滑 / 点「收起」回去
+// MARK: - 双指张开看清背景：界面跟着手指放大淡出，背景插画的模糊一点点退掉、缓缓拉远；点一下或捏合回去
 
 struct WallpaperPeek: ViewModifier {
     @Environment(StudioStore.self) private var store
-    @State private var progress: Double = 0     // 0 = 正常界面，1 = 只看清晰的背景
+    @State private var progress: Double = 0     // 0 = 正常界面，1 = 只看清晰的插画
     @State private var open = false
-    @State private var showControls = true
     @State private var openTick = 0
     @State private var saved = false
+    @GestureState private var pinching = false
 
-    private var available: Bool { store.backgroundImage != nil }
+    private var available: Bool { store.backgroundImage != nil && store.backgroundSharp != nil }
+    private var showLayer: Bool { open || progress > 0.001 }
 
     func body(content: Content) -> some View {
+        let p = eased(progress)
         ZStack {
-            if progress > 0, let blurred = store.backgroundImage {
-                WallpaperLayer(sharp: store.backgroundSharp, blurred: blurred, progress: progress)
+            if showLayer, let sharp = store.backgroundSharp {
+                WallpaperLayer(image: sharp, progress: p)
                     .ignoresSafeArea()
-                    .gesture(closeGestures)
-                    .onTapGesture { withAnimation(.smooth(duration: 0.3)) { showControls.toggle() } }
+                    .contentShape(Rectangle())
+                    .onTapGesture { if open { setOpen(false) } }
+                    .gesture(closeGesture)
             }
             content
-                .scaleEffect(1 + 0.08 * progress)
-                .opacity(1 - eased(progress))
+                .scaleEffect(1 + 0.12 * p)
+                .opacity(1 - min(1, p * 1.25))
                 .allowsHitTesting(!open)
                 .simultaneousGesture(openGesture, including: available && !open ? .all : .subviews)
-            if open {
-                controls
-                    .opacity(showControls ? progress : 0)
-                    .allowsHitTesting(showControls)
+            if showLayer {
+                controls(p)
+                    .allowsHitTesting(open)
             }
         }
-        .statusBarHidden(open && !showControls)
         .sensoryFeedback(.impact(weight: .light), trigger: openTick)
+        // 手势被系统打断（来电、切后台）时不会走 onEnded：按当前进度落到开或关，不会卡在半路
+        .onChange(of: pinching) { _, now in
+            if !now { setOpen(progress > 0.5) }
+        }
+        .onChange(of: store.backgroundId) { _, _ in if !available { setOpen(false) } }
     }
 
     // 张开：跟手；松手时过了三成（或张得快）就打开，否则弹回
     private var openGesture: some Gesture {
-        MagnifyGesture(minimumScaleDelta: 0.03)
+        MagnifyGesture(minimumScaleDelta: 0.02)
+            .updating($pinching) { _, state, _ in state = true }
             .onChanged { value in
                 guard available, !open else { return }
-                progress = min(1, max(0, (value.magnification - 1) / 0.6))
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { progress = rubber((value.magnification - 1) / 0.7) }
             }
             .onEnded { value in
                 guard available, !open else { return }
-                let fast = value.velocity > 1.2
-                if progress > 0.3 || (fast && progress > 0.08) { setOpen(true) } else { setOpen(false) }
+                setOpen(progress > 0.3 || (value.velocity > 0.8 && progress > 0.05))
             }
     }
 
-    // 打开后：捏合跟手收回，往下滑也能收
-    private var closeGestures: some Gesture {
-        SimultaneousGesture(
-            MagnifyGesture(minimumScaleDelta: 0.03)
-                .onChanged { value in
-                    guard open else { return }
-                    progress = min(1, max(0, 1 - (1 - value.magnification) / 0.4))
-                }
-                .onEnded { _ in
-                    guard open else { return }
-                    setOpen(progress > 0.7)
-                },
-            DragGesture(minimumDistance: 30)
-                .onChanged { value in
-                    guard open, value.translation.height > 0 else { return }
-                    progress = max(0, 1 - value.translation.height / 600)
-                }
-                .onEnded { value in
-                    guard open else { return }
-                    setOpen(!(value.translation.height > 140 || value.predictedEndTranslation.height > 320))
-                }
-        )
+    // 打开后：捏合跟手收回
+    private var closeGesture: some Gesture {
+        MagnifyGesture(minimumScaleDelta: 0.02)
+            .updating($pinching) { _, state, _ in state = true }
+            .onChanged { value in
+                guard open else { return }
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { progress = min(1, max(0, 1 - (1 - value.magnification) / 0.45)) }
+            }
+            .onEnded { _ in
+                guard open else { return }
+                setOpen(progress > 0.75)
+            }
     }
 
     private func setOpen(_ on: Bool) {
-        if on && !open { openTick += 1; showControls = true; saved = false }
+        if on && !open { openTick += 1; saved = false }
         open = on
-        withAnimation(.spring(response: 0.55, dampingFraction: 0.86)) { progress = on ? 1 : 0 }
+        withAnimation(.spring(response: on ? 0.6 : 0.5, dampingFraction: on ? 0.82 : 0.9)) { progress = on ? 1 : 0 }
     }
 
-    private func eased(_ p: Double) -> Double { p * p * (3 - 2 * p) }
+    /// 跟手时超过 1 有一点阻尼，不会一下顶满
+    private func rubber(_ x: Double) -> Double {
+        x <= 0 ? 0 : x < 0.9 ? x : 0.9 + (1 - exp(-(x - 0.9) * 3)) * 0.1
+    }
+
+    private func eased(_ p: Double) -> Double { let c = min(max(p, 0), 1); return c * c * (3 - 2 * c) }
 
     private var current: GalleryItem? { store.gallery.first { $0.id == store.backgroundId } }
 
-    private var controls: some View {
+    private func controls(_ p: Double) -> some View {
         VStack {
             Spacer()
             VStack(alignment: .leading, spacing: 10) {
@@ -565,17 +569,10 @@ struct WallpaperPeek: ViewModifier {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glass)
-                        Button {
-                            setOpen(false)
-                        } label: {
-                            Image(systemName: "chevron.down")
-                        }
-                        .buttonStyle(.glassProminent)
-                        .accessibilityLabel("收起")
                     }
                     .controlSize(.large)
                 }
-                Text("双指捏合或往下滑收起，点图片隐藏按钮")
+                Text("点一下图片或双指捏合回去")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
@@ -584,29 +581,39 @@ struct WallpaperPeek: ViewModifier {
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
-            .offset(y: (1 - progress) * 40)
+            // 面板在后半程才浮上来
+            .opacity(max(0, (p - 0.55) / 0.45))
+            .offset(y: (1 - p) * 60)
+            .scaleEffect(0.94 + 0.06 * p, anchor: .bottom)
         }
     }
 }
 
-/// 看背景时的那层：模糊版打底，清晰版随进度淡入，同时从略放大缓缓退到原尺寸
+/// 看背景的那层：和平时背景一样的模糊、放大、柔光开始，跟着进度把模糊一点点退掉、拉远到原尺寸
 private struct WallpaperLayer: View {
-    let sharp: UIImage?
-    let blurred: UIImage
+    let image: UIImage
     let progress: Double
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let p = progress * progress * (3 - 2 * progress)
-        ZStack {
-            Image(uiImage: blurred).resizable().scaledToFill()
-            if let sharp {
-                Image(uiImage: sharp).resizable().scaledToFill().opacity(p)
+        let p = progress
+        Color.black
+            .overlay {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .blur(radius: 14 * (1 - p), opaque: true)
+                    .saturation(1 + 0.08 * p)
+                    .scaleEffect(1.11 - 0.11 * p)
             }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .scaleEffect(1.12 - 0.12 * p)
-        .clipped()
-        .background(Color.black)
-        .contentShape(Rectangle())
+            .overlay {
+                LinearGradient(colors: scheme == .dark
+                               ? [Color.black.opacity(0.35), Color.black.opacity(0.55)]
+                               : [Color.white.opacity(0.26), Color.white.opacity(0.30)],
+                               startPoint: .top, endPoint: .bottom)
+                    .opacity(1 - p)
+                    .allowsHitTesting(false)
+            }
+            .clipped()
     }
 }
