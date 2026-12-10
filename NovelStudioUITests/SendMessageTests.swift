@@ -38,9 +38,11 @@ final class SendMessageTests: XCTestCase {
         input.tap()
         input.typeText("hello studio two")
         // 点聊天空白处收起键盘：输入框回到屏幕最底下（原来标签栏的位置）
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+        // 点聊天正文（不是按钮）收起键盘；不能点到顶部的模型标签，否则会弹出「模型与写手」面板
+        app.staticTexts["去 AI 味完成，删掉了 12 处套话。"].tap()
         sleep(1)
-        XCTAssertFalse(app.keyboards.firstMatch.exists, "点空白处键盘没有收起")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "点正文后键盘没有收起")
+        XCTAssertFalse(app.navigationBars["模型与写手"].exists, "收键盘时误开了面板")
         let send = app.buttons["sendButton"]
         XCTAssertTrue(send.waitForExistence(timeout: 5), "找不到发送按钮")
         if !send.isHittable {

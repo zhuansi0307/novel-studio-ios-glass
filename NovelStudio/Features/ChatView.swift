@@ -159,6 +159,15 @@ struct ChatView: View {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             })
             .accessibilityIdentifier("messageList")
+            .onAppear {
+                // 打开聊天时保证停在最新消息：等这一帧排好版再滚到底（长聊天是懒加载的，默认锚点偶尔停不到底）
+                Task {
+                    try? await Task.sleep(for: .milliseconds(80))
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                    try? await Task.sleep(for: .milliseconds(300))
+                    if nearBottom { proxy.scrollTo("bottom", anchor: .bottom) }
+                }
+            }
             .onScrollGeometryChange(for: Bool.self) { geo in
                 geo.visibleRect.maxY >= geo.contentSize.height - 160
             } action: { _, near in
