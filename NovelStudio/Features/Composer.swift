@@ -121,26 +121,6 @@ struct Composer: View {
         }
         .padding(.top, 8)
         .padding(.bottom, 8)
-        .toolbar {
-            // 键盘上方：收起键盘 / 发送（打字时不用先收键盘）
-            ToolbarItemGroup(placement: .keyboard) {
-                Button {
-                    focused = false
-                } label: {
-                    Image(systemName: "keyboard.chevron.compact.down")
-                }
-                .accessibilityIdentifier("hideKeyboardButton")
-                .accessibilityLabel("收起键盘")
-                Spacer()
-                if !running {
-                    Button(action: onSend) {
-                        Label("发送", systemImage: "paperplane.fill")
-                    }
-                    .disabled(!canSend)
-                    .accessibilityIdentifier("keyboardSendButton")
-                }
-            }
-        }
         .animation(.bouncy(duration: 0.4), value: running)
         .sensoryFeedback(.impact(weight: .light), trigger: discussion)
         .animation(.smooth(duration: 0.25), value: text.isEmpty)

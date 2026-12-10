@@ -37,12 +37,11 @@ final class SendMessageTests: XCTestCase {
         XCTAssertTrue(input.waitForExistence(timeout: 60), "找不到输入框")
         input.tap()
         input.typeText("hello studio two")
-        // 收起键盘：输入框回到屏幕最底下（原来标签栏的位置）
-        let hide = app.buttons["hideKeyboardButton"]
-        XCTAssertTrue(hide.waitForExistence(timeout: 5), "键盘上方没有收起按钮")
-        hide.tap()
+        // 点聊天空白处收起键盘：输入框回到屏幕最底下（原来标签栏的位置）
+        app.descendants(matching: .any).matching(identifier: "messageList").firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         sleep(1)
-        XCTAssertFalse(app.keyboards.firstMatch.exists, "键盘没有收起")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "点空白处键盘没有收起")
         let send = app.buttons["sendButton"]
         XCTAssertTrue(send.waitForExistence(timeout: 5), "找不到发送按钮")
         XCTAssertTrue(send.isHittable, "发送按钮被挡住，点不到")
@@ -50,15 +49,15 @@ final class SendMessageTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["hello studio two"].waitForExistence(timeout: 5), "收起键盘后点发送，消息没有出现")
     }
 
-    func testKeyboardToolbarSend() {
+    /// 键盘开着时，输入框上面不能有别的按钮挡着（键盘工具栏的玻璃按钮会浮在输入框上）。
+    func testNothingCoversComposer() {
         let app = launchIdleChat()
         let input = field(app)
         XCTAssertTrue(input.waitForExistence(timeout: 60), "找不到输入框")
         input.tap()
-        input.typeText("hello studio three")
-        let send = app.buttons["keyboardSendButton"]
-        XCTAssertTrue(send.waitForExistence(timeout: 5), "键盘上方没有发送按钮")
-        send.tap()
-        XCTAssertTrue(app.staticTexts["hello studio three"].waitForExistence(timeout: 5), "键盘上方的发送没有发出消息")
+        input.typeText("x")
+        XCTAssertFalse(app.buttons["hideKeyboardButton"].exists, "键盘上方还有收起按钮")
+        XCTAssertFalse(app.buttons["keyboardSendButton"].exists, "键盘上方还有发送按钮")
+        XCTAssertTrue(app.buttons["sendButton"].isHittable, "发送按钮被挡住")
     }
 }
