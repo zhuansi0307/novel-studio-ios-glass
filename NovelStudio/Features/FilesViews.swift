@@ -98,7 +98,7 @@ struct FileRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .cardSurface(18)
     }
 
     private var icon: String {

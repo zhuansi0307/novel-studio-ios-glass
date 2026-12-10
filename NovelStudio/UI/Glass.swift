@@ -24,11 +24,11 @@ struct AmbientBackground: View {
     var vivid = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("pref.liveBackground") private var live = true
+    @AppStorage("pref.liveBackground") private var live = false
 
     var body: some View {
         let animate = live && !reduceMotion
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !animate)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !animate)) { context in
             MeshGradient(
                 width: 3, height: 3,
                 points: Self.points(animate ? context.date.timeIntervalSinceReferenceDate : 0),
@@ -195,7 +195,7 @@ struct GlassChip: View {
         .lineLimit(1)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .glassEffect(tint.map { Glass.regular.tint($0.opacity(0.35)) } ?? Glass.regular, in: Capsule())
+        .capsuleSurface(tint: tint?.opacity(0.22))
     }
 }
 
@@ -370,13 +370,8 @@ struct CacheBanner: View {
 
 extension View {
     /// 卡片滚到屏幕边缘时轻微缩小变淡，滚回来复原。
-    func cardScrollEffect() -> some View {
-        scrollTransition(.interactive, axis: .vertical) { content, phase in
-            content
-                .scaleEffect(phase.isIdentity ? 1 : 0.94, anchor: phase.value < 0 ? .bottom : .top)
-                .opacity(phase.isIdentity ? 1 : 0.7)
-        }
-    }
+    /// 原来是滚到边缘缩小变淡；每帧都要重算，长列表滑动会掉帧，已关掉。
+    func cardScrollEffect() -> some View { self }
 }
 
 extension AnyTransition {
@@ -480,4 +475,36 @@ struct PressableStyle: ButtonStyle {
 
 extension ButtonStyle where Self == PressableStyle {
     static var pressable: PressableStyle { PressableStyle() }
+}
+
+/// 内容层用的轻量卡片底：半透明底色 + 细描边。
+/// 液态玻璃留给浮在上面的控件（导航、输入框、按钮）；列表卡片、消息气泡如果也用玻璃，滑动时每一帧都要重算折射，会掉帧。
+struct CardSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    var tint: Color? = nil
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.background {
+            ZStack {
+                shape.fill(scheme == .dark ? Color(white: 0.17).opacity(0.78) : Color.white.opacity(0.72))
+                if let tint { shape.fill(tint) }
+                shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.85), lineWidth: 0.6)
+            }
+        }
+    }
+}
+
+extension View {
+    func cardSurface(_ radius: CGFloat, tint: Color? = nil) -> some View {
+        modifier(CardSurface(shape: RoundedRectangle(cornerRadius: radius, style: .continuous), tint: tint))
+    }
+
+    func capsuleSurface(tint: Color? = nil) -> some View {
+        modifier(CardSurface(shape: Capsule(), tint: tint))
+    }
+
+    func circleSurface(tint: Color? = nil) -> some View {
+        modifier(CardSurface(shape: Circle(), tint: tint))
+    }
 }

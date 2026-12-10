@@ -82,39 +82,43 @@ struct Composer: View {
                     .padding(.vertical, 12)
                     .glassEffect(fieldGlass, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
                     .accessibilityIdentifier("composerField")
+                // 40 点实心圆，和单行输入框等高居中；普通按钮 + 按下缩放，点了立刻有反应
                 Group {
                     if running {
                         Button(action: onStop) {
                             Image(systemName: "stop.fill")
-                                .font(.system(size: 16, weight: .bold))
+                                .font(.system(size: 13, weight: .bold))
                                 .symbolEffect(.pulse, options: .repeating)
-                                .frame(width: 30, height: 30)
+                                .foregroundStyle(.white)
+                                .frame(width: 40, height: 40)
+                                .background(Circle().fill(Color.red))
+                                .contentShape(Circle())
                         }
-                        .tint(.red)
                         .accessibilityIdentifier("stopButton")
                         .accessibilityLabel("停止")
                     } else {
                         Button(action: onSend) {
                             Group {
                                 if sending {
-                                    ProgressView()
+                                    ProgressView().tint(.white)
                                 } else {
                                     Image(systemName: queued ? "hourglass" : "arrow.up")
-                                        .font(.system(size: 17, weight: .bold))
+                                        .font(.system(size: 16, weight: .bold))
                                         .contentTransition(.symbolEffect(.replace))
                                 }
                             }
-                            .frame(width: 30, height: 30)
+                            .foregroundStyle(.white)
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(canSend || sending ? Color.accentColor : Color.gray.opacity(0.35)))
+                            .contentShape(Circle())
                         }
-                        .tint(.accentColor)
                         .disabled(!canSend)
                         .accessibilityIdentifier("sendButton")
                         .accessibilityLabel("发送")
                     }
                 }
-                .buttonStyle(.glassProminent)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
+                .buttonStyle(.pressable)
+                .padding(.bottom, 3)
                 .transition(AnyTransition.scale.combined(with: .opacity))
             }
             .padding(.horizontal, 12)

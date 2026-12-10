@@ -38,8 +38,7 @@ final class SendMessageTests: XCTestCase {
         input.tap()
         input.typeText("hello studio two")
         // 点聊天空白处收起键盘：输入框回到屏幕最底下（原来标签栏的位置）
-        app.descendants(matching: .any).matching(identifier: "messageList").firstMatch
-            .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
         sleep(1)
         XCTAssertFalse(app.keyboards.firstMatch.exists, "点空白处键盘没有收起")
         let send = app.buttons["sendButton"]
@@ -59,5 +58,26 @@ final class SendMessageTests: XCTestCase {
         XCTAssertFalse(app.buttons["hideKeyboardButton"].exists, "键盘上方还有收起按钮")
         XCTAssertFalse(app.buttons["keyboardSendButton"].exists, "键盘上方还有发送按钮")
         XCTAssertTrue(app.buttons["sendButton"].isHittable, "发送按钮被挡住")
+    }
+}
+
+/// 长聊天里往上翻，点右下角「回到最新」，要回到最后一条。
+final class JumpToLatestTests: XCTestCase {
+    func testJumpToLatest() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-demoLongChat"]
+        app.launch()
+        let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "第 60 条消息")).firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 60), "打开时没有停在最后一条")
+        for _ in 0..<6 { app.swipeDown() }
+        sleep(1)
+        XCTAssertFalse(last.exists && last.isHittable, "往上翻之后最后一条还在屏幕上，测试没翻上去")
+        let jump = app.buttons["jumpToLatest"]
+        XCTAssertTrue(jump.waitForExistence(timeout: 5), "往上翻后没有出现「回到最新」")
+        jump.tap()
+        sleep(2)
+        let again = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "第 60 条消息")).firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 5) && again.isHittable, "点「回到最新」后没有回到最后一条")
     }
 }

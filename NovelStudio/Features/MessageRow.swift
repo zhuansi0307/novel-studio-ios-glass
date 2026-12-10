@@ -37,8 +37,7 @@ struct MessageRow: View, Equatable {
                     .textSelection(.enabled)
                     .padding(.horizontal, 15)
                     .padding(.vertical, 10)
-                    .glassEffect(.regular.tint(Color.accentColor.opacity(message.pending ? 0.18 : 0.32)),
-                                 in: RoundedRectangle(cornerRadius: 21, style: .continuous))
+                    .cardSurface(21, tint: Color.accentColor.opacity(message.pending ? 0.14 : 0.24))
                     .contextMenu {
                         Button("复制", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
                     }
@@ -75,7 +74,7 @@ struct MessageRow: View, Equatable {
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .glassEffect(.regular.tint(Color.orange.opacity(0.25)), in: Capsule())
+                .capsuleSurface(tint: Color.orange.opacity(0.18))
                 .animation(.smooth, value: phase)
             }
             if !message.text.isEmpty {
@@ -94,7 +93,7 @@ struct MessageRow: View, Equatable {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .glassEffect(.regular, in: Capsule())
+                .capsuleSurface()
                 .transition(.scale(scale: 0.8, anchor: .leading).combined(with: .opacity))
             }
             if let error = message.error, !error.isEmpty {
@@ -187,7 +186,7 @@ struct MessageRow: View, Equatable {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .cardSurface(16)
     }
 
     @ViewBuilder
@@ -233,7 +232,7 @@ struct MessageRow: View, Equatable {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .glassEffect(.regular, in: Capsule())
+                .capsuleSurface()
             Spacer()
         }
     }

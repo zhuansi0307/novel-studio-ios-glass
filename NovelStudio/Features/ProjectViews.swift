@@ -324,7 +324,7 @@ struct VersionRow: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .cardSurface(20)
     }
 }
 
@@ -466,7 +466,7 @@ struct VersionDetailView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .cardSurface(20)
     }
 
     private func modePicker(_ s: VersionSummary, _ d: VersionDetail) -> some View {
@@ -929,7 +929,7 @@ struct FileHistoryView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .cardSurface(20)
     }
 
     private func load() async {
@@ -1113,7 +1113,7 @@ struct RefsList: View {
                         }
                         .padding(14)
                         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .cardSurface(18)
                     }
                     .buttonStyle(.pressable)
                 }
@@ -1160,7 +1160,7 @@ struct RefsList: View {
             Text("由本地估算，只算参考原文。模型还有自己的上下文限制。").font(.caption2).foregroundStyle(.secondary)
         }
         .padding(14)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .cardSurface(20)
     }
 
     private func tokenLabel(_ n: Int) -> String {
@@ -1305,7 +1305,7 @@ struct AnalysisContent: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .cardSurface(20)
 
         let names = d["stageNames"].object
         ForEach(names.keys.sorted(), id: \.self) { key in
@@ -1318,7 +1318,7 @@ struct AnalysisContent: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .cardSurface(16)
         }
 
         GlassEffectContainer(spacing: 10) {
@@ -1358,7 +1358,7 @@ struct AnalysisContent: View {
                 }
                 .padding(12)
                 .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .cardSurface(16)
             }
             .buttonStyle(.pressable)
         }
@@ -1397,7 +1397,7 @@ struct AnalysisContent: View {
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .cardSurface(20)
             }
             .buttonStyle(.pressable)
             .cardScrollEffect()

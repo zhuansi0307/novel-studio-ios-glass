@@ -209,8 +209,15 @@ struct ChatView: View {
     /// 回到最新：玻璃圆钮，有新消息时带数字。
     private func jumpButton(_ proxy: ScrollViewProxy) -> some View {
         Button {
-            withAnimation(.smooth(duration: 0.4)) { proxy.scrollTo("bottom", anchor: .bottom) }
+            // 长聊天是懒加载的：带动画跳很远常常停在半路。直接跳到底，等这一帧排好版再校正一次
             unseen = 0
+            proxy.scrollTo("bottom", anchor: .bottom)
+            Task {
+                try? await Task.sleep(for: .milliseconds(120))
+                proxy.scrollTo("bottom", anchor: .bottom)
+                try? await Task.sleep(for: .milliseconds(250))
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.down")
@@ -227,7 +234,9 @@ struct ChatView: View {
         }
         .buttonStyle(.pressable)
         .glassEffect(.regular, in: Capsule())
+        .contentShape(Capsule())
         .animation(.bouncy, value: unseen)
+        .accessibilityIdentifier("jumpToLatest")
         .accessibilityLabel(unseen > 0 ? "回到最新，\(unseen) 条新消息" : "回到最新")
     }
 
@@ -256,7 +265,7 @@ struct ChatView: View {
             .padding(.vertical, 9)
         }
         .buttonStyle(.pressable)
-        .glassEffect(.regular, in: Capsule())
+        .capsuleSurface()
         .frame(maxWidth: .infinity)
         .disabled(loadingOlder)
     }

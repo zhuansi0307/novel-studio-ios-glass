@@ -100,6 +100,18 @@ extension StudioStore {
         if args.contains("-demoIdleChat") {
             chatsPath = [.chat("c3d4e5f6a1b2")]
         }
+        if args.contains("-demoLongChat"), var d = details["c3d4e5f6a1b2"] {
+            // 长聊天：测「回到最新」和滑动
+            d.messages = (1...60).map { n in
+                ChatMessage(json: JSON(any: [
+                    "id": "long\(n)", "role": n % 2 == 0 ? "assistant" : "user", "status": "done", "model": "opus",
+                    "ts": now - Double(60 - n) * 60_000, "finished": now - Double(60 - n) * 60_000 + 30_000,
+                    "text": "第 \(n) 条消息：" + String(repeating: "雾从江面上一层层漫上来，先吞了对岸的灯。", count: n % 3 + 1),
+                ] as [String: Any]))
+            }
+            details["c3d4e5f6a1b2"] = d
+            chatsPath = [.chat("c3d4e5f6a1b2")]
+        }
         if args.contains("-demoVersion") {
             chatsPath = [.version(system: "webnovel", book: "雾港纪事", id: "demo-v1")]
         }

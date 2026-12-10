@@ -264,7 +264,7 @@ struct ChatCard: View {
         }
         .padding(14)
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .cardSurface(24)
         .runningGlow(chat.running, color: SystemStyle.color(chat.system))
         .animation(.smooth, value: chat.running)
     }

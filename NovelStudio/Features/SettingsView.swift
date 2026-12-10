@@ -5,7 +5,7 @@ struct SettingsView: View {
     @Environment(StudioStore.self) private var store
     @AppStorage("reader.fontSize") private var fontSize: Double = 19
     @AppStorage("reader.serif") private var serif = true
-    @AppStorage("pref.liveBackground") private var liveBackground = true
+    @AppStorage("pref.liveBackground") private var liveBackground = false
     @AppStorage("pref.theme") private var theme = "auto"
     @State private var confirmLogout = false
     @State private var cacheBytes: Int? = nil
@@ -129,7 +129,7 @@ struct SettingsView: View {
 
                 Section {
                     Toggle(isOn: $liveBackground) {
-                        Label("流动背景", systemImage: "drop.halffull")
+                        Label("流动背景（略耗电）", systemImage: "drop.halffull")
                     }
                     Toggle(isOn: $store.prefetchEnabled) {
                         Label("启动时预载最近聊天", systemImage: "bolt.horizontal")

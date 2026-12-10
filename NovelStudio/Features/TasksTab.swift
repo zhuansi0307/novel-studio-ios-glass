@@ -156,7 +156,7 @@ struct TaskCard: View {
         }
         .padding(14)
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .cardSurface(24)
         .runningGlow(task.status == "running", color: SystemStyle.color(task.meta.system))
     }
 

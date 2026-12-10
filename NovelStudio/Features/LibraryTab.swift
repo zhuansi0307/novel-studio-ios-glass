@@ -151,7 +151,7 @@ struct ShelfPlaceholder: View {
                     Spacer()
                 }
                 .padding(14)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .cardSurface(24)
             }
         }
         .opacity(pulse ? 0.55 : 1)
@@ -199,7 +199,7 @@ struct BookCard: View {
         }
         .padding(14)
         .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .cardSurface(24)
     }
 }
 
@@ -413,7 +413,7 @@ struct BookDetailView: View {
             }
         }
         .padding(16)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .cardSurface(28)
     }
 
     private var downloadStrip: some View {
@@ -430,7 +430,7 @@ struct BookDetailView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .glassEffect(.regular.tint(Color.accentColor.opacity(0.12)), in: Capsule())
+        .capsuleSurface(tint: Color.accentColor.opacity(0.12))
     }
 
     @ViewBuilder
@@ -456,7 +456,7 @@ struct BookDetailView: View {
                             .font(.body.weight(.medium))
                             .frame(width: 46, height: 46)
                             .contentShape(Circle())
-                            .glassEffect(.regular, in: Circle())
+                            .circleSurface()
                     }
                     .buttonStyle(.pressable)
                     .accessibilityLabel("章节资料")
@@ -574,7 +574,7 @@ struct ChapterRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .cardSurface(18)
         .animation(.bouncy, value: cached)
     }
 }
