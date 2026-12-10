@@ -123,7 +123,7 @@ final class StudioStore {
     init() {
         let d = UserDefaults.standard
         d.register(defaults: ["pref.liveActivities": true, "pref.notify": true, "pref.model": "opus", "pref.effort": "",
-                              "pref.prefetch": true, "pref.liveBackground": false, "pref.offlineBooks": true])
+                              "pref.prefetch": true, "pref.liveBackground": true, "pref.offlineBooks": true])
         serverText = StudioCredentials.serverString ?? ""
         liveActivitiesEnabled = d.bool(forKey: "pref.liveActivities")
         notifyEnabled = d.bool(forKey: "pref.notify")

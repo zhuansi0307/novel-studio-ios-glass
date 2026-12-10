@@ -37,7 +37,7 @@ struct MessageRow: View, Equatable {
                     .textSelection(.enabled)
                     .padding(.horizontal, 15)
                     .padding(.vertical, 10)
-                    .cardSurface(21, tint: Color.accentColor.opacity(message.pending ? 0.14 : 0.24))
+                    .cardSurface(21, tint: Color.accentColor.opacity(message.pending ? 0.18 : 0.32))
                     .contextMenu {
                         Button("复制", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
                     }
@@ -74,7 +74,7 @@ struct MessageRow: View, Equatable {
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .capsuleSurface(tint: Color.orange.opacity(0.18))
+                .capsuleSurface(tint: Color.orange.opacity(0.25))
                 .animation(.smooth, value: phase)
             }
             if !message.text.isEmpty {

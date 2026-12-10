@@ -82,7 +82,7 @@ struct Composer: View {
                     .padding(.vertical, 12)
                     .glassEffect(fieldGlass, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
                     .accessibilityIdentifier("composerField")
-                // 40 点实心圆，和单行输入框等高居中；普通按钮 + 按下缩放，点了立刻有反应
+                // 40 点玻璃圆，和单行输入框等高居中；单独的玻璃（不和输入框融在一起、不可交互），按下缩放，点了立刻有反应
                 Group {
                     if running {
                         Button(action: onStop) {
@@ -91,7 +91,7 @@ struct Composer: View {
                                 .symbolEffect(.pulse, options: .repeating)
                                 .foregroundStyle(.white)
                                 .frame(width: 40, height: 40)
-                                .background(Circle().fill(Color.red))
+                                .glassEffect(.regular.tint(Color.red.opacity(0.85)), in: Circle())
                                 .contentShape(Circle())
                         }
                         .accessibilityIdentifier("stopButton")
@@ -109,7 +109,7 @@ struct Composer: View {
                             }
                             .foregroundStyle(.white)
                             .frame(width: 40, height: 40)
-                            .background(Circle().fill(canSend || sending ? Color.accentColor : Color.gray.opacity(0.35)))
+                            .glassEffect(.regular.tint(canSend || sending ? Color.accentColor : Color.gray.opacity(0.25)), in: Circle())
                             .contentShape(Circle())
                         }
                         .disabled(!canSend)

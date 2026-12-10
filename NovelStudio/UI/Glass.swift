@@ -24,11 +24,11 @@ struct AmbientBackground: View {
     var vivid = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("pref.liveBackground") private var live = false
+    @AppStorage("pref.liveBackground") private var live = true
 
     var body: some View {
         let animate = live && !reduceMotion
-        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !animate)) { context in
+        TimelineView(.animation(minimumInterval: nil, paused: !animate)) { context in
             MeshGradient(
                 width: 3, height: 3,
                 points: Self.points(animate ? context.date.timeIntervalSinceReferenceDate : 0),
@@ -195,7 +195,7 @@ struct GlassChip: View {
         .lineLimit(1)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .capsuleSurface(tint: tint?.opacity(0.22))
+        .capsuleSurface(tint: tint?.opacity(0.35))
     }
 }
 
@@ -295,7 +295,7 @@ struct TypingDots: View {
     var color: Color = .secondary
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
+        TimelineView(.animation) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             HStack(spacing: 5) {
                 ForEach(0..<3, id: \.self) { i in
@@ -370,8 +370,14 @@ struct CacheBanner: View {
 
 extension View {
     /// 卡片滚到屏幕边缘时轻微缩小变淡，滚回来复原。
-    /// 原来是滚到边缘缩小变淡；每帧都要重算，长列表滑动会掉帧，已关掉。
-    func cardScrollEffect() -> some View { self }
+    /// 卡片滚到屏幕边缘时轻微缩小变淡，滚回来复原（跟随屏幕刷新率）。
+    func cardScrollEffect() -> some View {
+        scrollTransition(.interactive, axis: .vertical) { content, phase in
+            content
+                .scaleEffect(phase.isIdentity ? 1 : 0.93, anchor: phase.value < 0 ? .bottom : .top)
+                .opacity(phase.isIdentity ? 1 : 0.65)
+        }
+    }
 }
 
 extension AnyTransition {
@@ -394,7 +400,7 @@ struct RunningGlow: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay {
             if active {
-                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { context in
+                TimelineView(.animation(minimumInterval: nil, paused: reduceMotion)) { context in
                     let angle = Angle.degrees(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3) * 120)
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .strokeBorder(
@@ -477,21 +483,13 @@ extension ButtonStyle where Self == PressableStyle {
     static var pressable: PressableStyle { PressableStyle() }
 }
 
-/// 内容层用的轻量卡片底：半透明底色 + 细描边。
-/// 液态玻璃留给浮在上面的控件（导航、输入框、按钮）；列表卡片、消息气泡如果也用玻璃，滑动时每一帧都要重算折射，会掉帧。
+/// 卡片、气泡、标签的液态玻璃底（不可交互：可交互的玻璃会抢按钮的触摸）。
 struct CardSurface<S: InsettableShape>: ViewModifier {
     let shape: S
     var tint: Color? = nil
-    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        content.background {
-            ZStack {
-                shape.fill(scheme == .dark ? Color(white: 0.17).opacity(0.78) : Color.white.opacity(0.72))
-                if let tint { shape.fill(tint) }
-                shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.85), lineWidth: 0.6)
-            }
-        }
+        content.glassEffect(tint.map { Glass.regular.tint($0) } ?? Glass.regular, in: shape)
     }
 }
 
