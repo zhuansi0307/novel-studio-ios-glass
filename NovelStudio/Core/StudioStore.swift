@@ -78,8 +78,11 @@ final class StudioStore {
     var gallerySelected: [String] = []
     var galleryGeneratingStyle = ""
     @ObservationIgnored var galleryStyleSave: Task<Void, Never>? = nil
-    var reveal: GalleryItem? = nil
+    /// 背景插画：清晰版、半模糊、全模糊三张，打开时从清晰慢慢过渡到模糊（像 iOS 桌面）
+    var backgroundSharp: UIImage? = nil
+    var backgroundSoft: UIImage? = nil
     var backgroundImage: UIImage? = nil
+    var backgroundRevealAt: Date? = nil
     var backgroundId = ""
     @ObservationIgnored var backgroundedAt: Date? = nil
     // 偏好

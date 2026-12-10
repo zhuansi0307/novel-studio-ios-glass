@@ -31,7 +31,8 @@ struct AmbientBackground: View {
         let animate = live && !reduceMotion
         ZStack {
             if !vivid, let image = store.backgroundImage {
-                GalleryBackground(image: image, animate: animate)
+                GalleryBackground(sharp: store.backgroundSharp, soft: store.backgroundSoft, blurred: image,
+                                  revealAt: store.backgroundRevealAt, animate: animate)
                     .id(store.backgroundId)
                     .transition(.opacity)
             } else {

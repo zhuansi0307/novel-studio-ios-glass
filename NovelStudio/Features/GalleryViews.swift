@@ -1,140 +1,66 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 启动展示：新插画先清晰地铺满屏幕，几秒后模糊、放大、淡出，变成背景
-
-struct GalleryRevealView: View {
-    @Environment(StudioStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let item: GalleryItem
-
-    @State private var image: UIImage? = nil
-    @State private var dissolving = false
-    @State private var drift = false
-    @State private var holding = false
-    @State private var saved = false
-
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(dissolving ? 0 : 1).ignoresSafeArea()
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-                    .scaleEffect(dissolving ? 1.14 : (drift ? 1.05 : 1.0))
-                    .blur(radius: dissolving ? 36 : 0)
-                    .opacity(dissolving ? 0 : 1)
-                    .ignoresSafeArea()
-                    .transition(.opacity)
-            }
-            if !dissolving && image != nil {
-                panel
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 24)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .contentShape(Rectangle())
-        .onTapGesture { dissolve() }
-        .task {
-            let file = StudioStore.galleryFile(item.id)
-            image = await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: file.path) }.value
-            guard image != nil else { store.reveal = nil; return }
-            store.markRevealed(item)
-            if !reduceMotion { withAnimation(.easeOut(duration: 4)) { drift = true } }
-            try? await Task.sleep(for: .seconds(3.4))
-            if !holding { dissolve() }
-        }
-    }
-
-    private var panel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "sparkles").foregroundStyle(.yellow)
-                Text(item.title).font(.headline)
-                if !item.bookName.isEmpty {
-                    Text("· " + item.bookName).font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            if !item.caption.isEmpty {
-                Text(item.caption).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            }
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    Button {
-                        holding = true
-                        store.useAsBackground(item.id)
-                        store.toast = "已设为背景"
-                        dissolve()
-                    } label: {
-                        Label("用作背景", systemImage: "heart.fill").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.pink)
-                    Button {
-                        holding = true
-                        if let image {
-                            UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
-                            withAnimation { saved = true }
-                        }
-                    } label: {
-                        Label(saved ? "已保存" : "存到相册", systemImage: saved ? "checkmark" : "square.and.arrow.down")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glass)
-                    Button {
-                        dissolve()
-                    } label: {
-                        Image(systemName: "chevron.down")
-                    }
-                    .buttonStyle(.glass)
-                    .accessibilityLabel("进入写作台")
-                }
-                .controlSize(.large)
-            }
-        }
-        .padding(14)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-    }
-
-    private func dissolve() {
-        guard !dissolving else { return }
-        withAnimation(.easeInOut(duration: reduceMotion ? 0.3 : 1.1)) { dissolving = true }
-        Task {
-            try? await Task.sleep(for: .seconds(reduceMotion ? 0.35 : 1.15))
-            store.reveal = nil
-        }
-    }
-}
-
-// MARK: - 背景：模糊的插画缓慢推拉平移，上面压一层柔光，文字始终清楚
+// MARK: - 背景：打开时插画先清晰（透过玻璃能看清），停一两秒后慢慢模糊下去，像 iOS 桌面；之后缓慢推拉平移
 
 struct GalleryBackground: View {
-    let image: UIImage
+    let sharp: UIImage?
+    let soft: UIImage?
+    let blurred: UIImage
+    let revealAt: Date?
     var animate: Bool
     @Environment(\.colorScheme) private var scheme
+    @State private var settled = false
+
+    static let hold: Double = 1.6      // 清晰停留
+    static let fade: Double = 3.4      // 模糊过渡
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: nil, paused: !animate)) { context in
-            let t = animate ? context.date.timeIntervalSinceReferenceDate : 0
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-                .scaleEffect(1.12 + 0.05 * sin(t * 0.045))
-                .offset(x: 14 * sin(t * 0.031), y: 12 * cos(t * 0.037))
-                .ignoresSafeArea()
-        }
-        .overlay {
-            LinearGradient(colors: scheme == .dark
-                           ? [Color.black.opacity(0.35), Color.black.opacity(0.55)]
-                           : [Color.white.opacity(0.22), Color.white.opacity(0.42)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
+        // 动效关了也要把「清晰 → 模糊」放完，放完再停
+        TimelineView(.animation(minimumInterval: nil, paused: !animate && settled)) { context in
+            let now = context.date
+            let p = progress(now)
+            let t = animate ? now.timeIntervalSinceReferenceDate : 0
+            ZStack {
+                if p < 1, let sharp { layer(sharp) }
+                if p > 0, p < 1, let soft { layer(soft).opacity(min(1, p * 2)) }
+                layer(blurred).opacity(sharp == nil ? 1 : max(0, p * 2 - 1))
+            }
+            .scaleEffect(1.06 + 0.05 * p + (animate ? 0.04 * sin(t * 0.045) : 0))
+            .offset(x: animate ? 14 * sin(t * 0.031) : 0, y: animate ? 12 * cos(t * 0.037) : 0)
+            .overlay {
+                LinearGradient(colors: scheme == .dark
+                               ? [Color.black.opacity(0.35), Color.black.opacity(0.55)]
+                               : [Color.white.opacity(0.22), Color.white.opacity(0.42)],
+                               startPoint: .top, endPoint: .bottom)
+                    .opacity(0.35 + 0.65 * p)
+            }
         }
         .clipped()
         .ignoresSafeArea()
+        .task(id: revealAt) {
+            settled = false
+            let end = (revealAt ?? .distantPast).addingTimeInterval(Self.hold + Self.fade + 0.2)
+            let wait = end.timeIntervalSinceNow
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            settled = true
+        }
+    }
+
+    private func layer(_ image: UIImage) -> some View {
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFill()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea()
+    }
+
+    /// 0 = 清晰，1 = 完全模糊（缓入缓出）
+    private func progress(_ now: Date) -> Double {
+        guard let revealAt, sharp != nil else { return 1 }
+        let x = (now.timeIntervalSince(revealAt) - Self.hold) / Self.fade
+        let c = min(max(x, 0), 1)
+        return c * c * (3 - 2 * c)
     }
 }
 

@@ -64,16 +64,18 @@ extension StudioStore {
         UserDefaults.standard.object(forKey: "gallery.reveal") as? Bool ?? true
     }
 
-    /// 启动时（不等网络）：本机已有、还没看过的新图 → 先展示它；背景用固定的或上次看过的那张。
+    /// 启动时（不等网络，不挡界面）：本机已有、还没看过的新图 → 直接换成背景；
+    /// 背景先清晰（透过玻璃能看清），几秒后慢慢模糊下去。
     func prepareLaunchGallery() {
         if gallery.isEmpty, let j = cache.json("gallery") {
             gallery = j["items"].array.map(GalleryItem.init(json:))
             applyGalleryMeta(j)
         }
-        if galleryRevealEnabled, reveal == nil,
+        if galleryRevealEnabled, pinnedBackground.isEmpty,
            let next = gallery.first(where: { !$0.seen && $0.id != lastRevealed && hasLocalImage($0.id) }) {
-            reveal = next
+            markRevealed(next)
         }
+        backgroundRevealAt = Date()
         Task { await loadBackground() }
     }
 
@@ -82,9 +84,14 @@ extension StudioStore {
         guard let j = try? await api.get("/api/gallery", cacheKey: "gallery") else { return }
         gallery = j["items"].array.map(GalleryItem.init(json:))
         applyGalleryMeta(j)
-        // 下一张没看过的新图提前下到本机，下次启动直接展示
+        // 下一张没看过的新图提前下到本机，下次启动直接换上
         if let next = gallery.first(where: { !$0.seen }), !hasLocalImage(next.id) {
             _ = try? await galleryImage(next.id)
+            // 还从来没有过插画背景（第一次用）：下好就直接换上，不用等下次打开
+            if galleryRevealEnabled, backgroundCandidate.isEmpty, hasLocalImage(next.id) {
+                backgroundRevealAt = Date()
+                markRevealed(next)
+            }
         }
     }
 
@@ -152,13 +159,14 @@ extension StudioStore {
         return file
     }
 
-    /// 展示过了：告诉服务器（它会去画下一张），并把它设为当前背景（除非固定了别的）。
+    /// 换成背景 = 看过了：告诉服务器（它会去画下一张）。
     func markRevealed(_ item: GalleryItem) {
         if let i = gallery.firstIndex(where: { $0.id == item.id }) { gallery[i].seen = true }
         UserDefaults.standard.set(item.id, forKey: "bg.current")
         UserDefaults.standard.set(item.id, forKey: "gallery.lastRevealed")
         Task {
             await loadBackground()
+            guard !demoMode else { return }
             try? await api.call("POST", "/api/gallery/seen", body: ["id": item.id])
             await refreshGallery()
         }
@@ -176,31 +184,45 @@ extension StudioStore {
     func loadBackground() async {
         let id = backgroundCandidate
         guard !id.isEmpty else {
-            withAnimation(.easeInOut(duration: 0.8)) { backgroundImage = nil; backgroundId = "" }
+            withAnimation(.easeInOut(duration: 0.8)) {
+                backgroundImage = nil; backgroundSoft = nil; backgroundSharp = nil; backgroundId = ""
+            }
             return
         }
         guard id != backgroundId || backgroundImage == nil else { return }
         guard let file = try? await galleryImage(id) else { return }
-        let image = await Task.detached(priority: .userInitiated) { Self.blurredBackground(file) }.value
-        guard let image else { return }
+        let width = await MainActor.run { UIScreen.main.nativeBounds.width }
+        let set = await Task.detached(priority: .userInitiated) { Self.backgroundSet(file, screenWidth: width) }.value
+        guard let set else { return }
+        if id != backgroundId { backgroundRevealAt = Date() }  // 换了新图：从清晰开始再慢慢模糊
         withAnimation(.easeInOut(duration: 0.9)) {
-            backgroundImage = image
+            backgroundSharp = set.sharp
+            backgroundSoft = set.soft
+            backgroundImage = set.blurred
             backgroundId = id
         }
     }
 
-    /// 背景用的模糊版：先缩小再高斯模糊，只算一次，滑动时不用每帧重算模糊。
-    nonisolated static func blurredBackground(_ url: URL) -> UIImage? {
+    /// 背景三张：清晰（按屏幕像素缩好）、半模糊、全模糊。都只算一次，动画时只做淡入淡出，不每帧算模糊。
+    nonisolated static func backgroundSet(_ url: URL, screenWidth: CGFloat) -> (sharp: UIImage, soft: UIImage, blurred: UIImage)? {
         guard let source = CIImage(contentsOf: url) else { return nil }
-        let scale = 480 / max(source.extent.width, 1)
-        let small = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        let blurred = small.clampedToExtent().applyingGaussianBlur(sigma: 12).cropped(to: small.extent)
-        guard let cg = CIContext().createCGImage(blurred, from: small.extent) else { return nil }
-        return UIImage(cgImage: cg)
+        let context = CIContext()
+        func render(width: CGFloat, sigma: Double) -> UIImage? {
+            let scale = width / max(source.extent.width, 1)
+            let small = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            let image = sigma > 0 ? small.clampedToExtent().applyingGaussianBlur(sigma: sigma).cropped(to: small.extent) : small
+            guard let cg = context.createCGImage(image, from: small.extent) else { return nil }
+            return UIImage(cgImage: cg)
+        }
+        guard let sharp = render(width: min(max(screenWidth, 800), source.extent.width), sigma: 0),
+              let soft = render(width: 640, sigma: 4),
+              let blurred = render(width: 480, sigma: 12) else { return nil }
+        return (sharp, soft, blurred)
     }
 
     func useAsBackground(_ id: String) {
         pinnedBackground = id
+        backgroundRevealAt = Date()
         Task {
             await loadBackground()
             try? await api.call("POST", "/api/gallery/favorite", body: ["id": id, "favorite": true])

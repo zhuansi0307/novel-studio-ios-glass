@@ -122,7 +122,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Toggle("启动时展示新插画", isOn: $galleryReveal)
+                    Toggle("每次打开换上新插画", isOn: $galleryReveal)
                     NavigationLink {
                         GalleryView()
                     } label: {
@@ -142,7 +142,7 @@ struct SettingsView: View {
                 } header: {
                     Text("插画背景")
                 } footer: {
-                    Text("服务器用 Gemini 网页按作品的人物卡画插画，始终备好一张新的：每次打开先清晰展示，几秒后（或点一下）化成模糊背景；看过就在后台画下一张。喜欢的点「用作背景」就固定下来，图都存在本机。")
+                    Text("服务器用 Gemini 网页按人物卡画插画（不画主角），始终备好一张新的。每次打开直接换成背景，不挡界面：背景先清晰，透过玻璃能看清，一两秒后像 iOS 桌面一样慢慢模糊下去；换上后就在后台画下一张。喜欢的在图库里点「用作背景」固定，固定后不再自动换。图都存在本机。")
                 }
 
                 Section("阅读") {
