@@ -82,6 +82,9 @@ struct MainTabView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
+        // 全局液态玻璃：去掉系统在标签栏 / 输入框后面垫的那层发白的渐隐（滚动边缘效果），
+        // 内容直接从玻璃底下滑过去，标签栏就是一块干净的玻璃
+        .scrollEdgeEffectHidden(true, for: .bottom)
         // 只在列表页、并且有 AI 在跑时显示；进了聊天、阅读器等内页就收起，不占地方
         .modifier(RunningAccessoryHost(enabled: !store.runningChats.isEmpty && store.detailScreens == 0))
         .sheet(isPresented: $store.showNewChat) {

@@ -31,7 +31,7 @@ struct GalleryBackground: View {
             .overlay {
                 LinearGradient(colors: scheme == .dark
                                ? [Color.black.opacity(0.35), Color.black.opacity(0.55)]
-                               : [Color.white.opacity(0.22), Color.white.opacity(0.42)],
+                               : [Color.white.opacity(0.26), Color.white.opacity(0.30)],
                                startPoint: .top, endPoint: .bottom)
                     .opacity(0.35 + 0.65 * p)
             }
