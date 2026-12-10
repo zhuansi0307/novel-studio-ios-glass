@@ -233,7 +233,7 @@ struct GalleryThumb: View {
             guard let file = try? await store.galleryImage(item.id) else { return }
             let image = await Task.detached(priority: .utility) { () -> UIImage? in
                 guard let full = UIImage(contentsOfFile: file.path) else { return nil }
-                return full.preparingThumbnail(ofSize: CGSize(width: 240, height: 427))
+                return full.preparingThumbnail(of: CGSize(width: 240, height: 427))
             }.value
             withAnimation(.smooth) { thumb = image }
         }
