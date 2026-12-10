@@ -32,6 +32,7 @@ struct RootView: View {
         ZStack {
             if store.isLoggedIn {
                 MainTabView()
+                    .modifier(WallpaperPeek())
                     .transition(.opacity)
             } else {
                 LoginView()

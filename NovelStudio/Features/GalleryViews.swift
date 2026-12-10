@@ -445,3 +445,168 @@ struct FlowLayout: Layout {
         return rows.filter { !$0.items.isEmpty }
     }
 }
+
+// MARK: - 双指张开看清背景：界面跟着手指放大淡出，背景从模糊变清晰；捏合 / 下滑 / 点「收起」回去
+
+struct WallpaperPeek: ViewModifier {
+    @Environment(StudioStore.self) private var store
+    @State private var progress: Double = 0     // 0 = 正常界面，1 = 只看清晰的背景
+    @State private var open = false
+    @State private var showControls = true
+    @State private var openTick = 0
+    @State private var saved = false
+
+    private var available: Bool { store.backgroundImage != nil }
+
+    func body(content: Content) -> some View {
+        ZStack {
+            if progress > 0, let blurred = store.backgroundImage {
+                WallpaperLayer(sharp: store.backgroundSharp, blurred: blurred, progress: progress)
+                    .ignoresSafeArea()
+                    .gesture(closeGestures)
+                    .onTapGesture { withAnimation(.smooth(duration: 0.3)) { showControls.toggle() } }
+            }
+            content
+                .scaleEffect(1 + 0.08 * progress)
+                .opacity(1 - eased(progress))
+                .allowsHitTesting(!open)
+                .simultaneousGesture(openGesture, including: available && !open ? .all : .subviews)
+            if open {
+                controls
+                    .opacity(showControls ? progress : 0)
+                    .allowsHitTesting(showControls)
+            }
+        }
+        .statusBarHidden(open && !showControls)
+        .sensoryFeedback(.impact(weight: .light), trigger: openTick)
+    }
+
+    // 张开：跟手；松手时过了三成（或张得快）就打开，否则弹回
+    private var openGesture: some Gesture {
+        MagnifyGesture(minimumScaleDelta: 0.03)
+            .onChanged { value in
+                guard available, !open else { return }
+                progress = min(1, max(0, (value.magnification - 1) / 0.6))
+            }
+            .onEnded { value in
+                guard available, !open else { return }
+                let fast = value.velocity > 1.2
+                if progress > 0.3 || (fast && progress > 0.08) { setOpen(true) } else { setOpen(false) }
+            }
+    }
+
+    // 打开后：捏合跟手收回，往下滑也能收
+    private var closeGestures: some Gesture {
+        SimultaneousGesture(
+            MagnifyGesture(minimumScaleDelta: 0.03)
+                .onChanged { value in
+                    guard open else { return }
+                    progress = min(1, max(0, 1 - (1 - value.magnification) / 0.4))
+                }
+                .onEnded { _ in
+                    guard open else { return }
+                    setOpen(progress > 0.7)
+                },
+            DragGesture(minimumDistance: 30)
+                .onChanged { value in
+                    guard open, value.translation.height > 0 else { return }
+                    progress = max(0, 1 - value.translation.height / 600)
+                }
+                .onEnded { value in
+                    guard open else { return }
+                    setOpen(!(value.translation.height > 140 || value.predictedEndTranslation.height > 320))
+                }
+        )
+    }
+
+    private func setOpen(_ on: Bool) {
+        if on && !open { openTick += 1; showControls = true; saved = false }
+        open = on
+        withAnimation(.spring(response: 0.55, dampingFraction: 0.86)) { progress = on ? 1 : 0 }
+    }
+
+    private func eased(_ p: Double) -> Double { p * p * (3 - 2 * p) }
+
+    private var current: GalleryItem? { store.gallery.first { $0.id == store.backgroundId } }
+
+    private var controls: some View {
+        VStack {
+            Spacer()
+            VStack(alignment: .leading, spacing: 10) {
+                if let item = current {
+                    HStack(spacing: 8) {
+                        Text(item.title).font(.headline)
+                        if !item.bookName.isEmpty {
+                            Text("· " + item.bookName).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    if !item.caption.isEmpty {
+                        Text(item.caption).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        let pinned = store.pinnedBackground == store.backgroundId && !store.backgroundId.isEmpty
+                        Button {
+                            if pinned { store.unpinBackground() } else { store.useAsBackground(store.backgroundId) }
+                        } label: {
+                            Label(pinned ? "取消固定" : "固定背景", systemImage: pinned ? "pin.slash" : "pin")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glass)
+                        Button {
+                            let file = StudioStore.galleryFile(store.backgroundId)
+                            if let image = UIImage(contentsOfFile: file.path) {
+                                UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
+                                withAnimation { saved = true }
+                            }
+                        } label: {
+                            Label(saved ? "已保存" : "存到相册", systemImage: saved ? "checkmark" : "square.and.arrow.down")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glass)
+                        Button {
+                            setOpen(false)
+                        } label: {
+                            Image(systemName: "chevron.down")
+                        }
+                        .buttonStyle(.glassProminent)
+                        .accessibilityLabel("收起")
+                    }
+                    .controlSize(.large)
+                }
+                Text("双指捏合或往下滑收起，点图片隐藏按钮")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+            }
+            .padding(14)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+            .offset(y: (1 - progress) * 40)
+        }
+    }
+}
+
+/// 看背景时的那层：模糊版打底，清晰版随进度淡入，同时从略放大缓缓退到原尺寸
+private struct WallpaperLayer: View {
+    let sharp: UIImage?
+    let blurred: UIImage
+    let progress: Double
+
+    var body: some View {
+        let p = progress * progress * (3 - 2 * progress)
+        ZStack {
+            Image(uiImage: blurred).resizable().scaledToFill()
+            if let sharp {
+                Image(uiImage: sharp).resizable().scaledToFill().opacity(p)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .scaleEffect(1.12 - 0.12 * p)
+        .clipped()
+        .background(Color.black)
+        .contentShape(Rectangle())
+    }
+}
