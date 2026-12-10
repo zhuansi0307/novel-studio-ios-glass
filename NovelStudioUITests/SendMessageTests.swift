@@ -43,6 +43,13 @@ final class SendMessageTests: XCTestCase {
         XCTAssertFalse(app.keyboards.firstMatch.exists, "点空白处键盘没有收起")
         let send = app.buttons["sendButton"]
         XCTAssertTrue(send.waitForExistence(timeout: 5), "找不到发送按钮")
+        if !send.isHittable {
+            // 打印界面层级，看右下角是什么挡住了发送按钮
+            print("SEND_FRAME \(send.frame)")
+            print("HIERARCHY_START")
+            print(app.debugDescription)
+            print("HIERARCHY_END")
+        }
         XCTAssertTrue(send.isHittable, "发送按钮被挡住，点不到")
         send.tap()
         XCTAssertTrue(app.staticTexts["hello studio two"].waitForExistence(timeout: 5), "收起键盘后点发送，消息没有出现")
