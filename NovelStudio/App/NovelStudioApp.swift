@@ -39,6 +39,13 @@ struct RootView: View {
             }
         }
         .animation(.smooth, value: store.isLoggedIn)
+        .overlay {
+            if store.isLoggedIn, let item = store.reveal {
+                GalleryRevealView(item: item)
+                    .id(item.id)
+                    .transition(.opacity)
+            }
+        }
         .overlay(alignment: .top) { ToastView() }
         .animation(.spring(duration: 0.35), value: store.toast)
         .task {
@@ -49,6 +56,7 @@ struct RootView: View {
                 return
             }
             #endif
+            if store.isLoggedIn { store.prepareLaunchGallery() }
             await store.start()
         }
         .onOpenURL { url in store.handle(url: url) }

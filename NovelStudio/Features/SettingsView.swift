@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage("reader.serif") private var serif = true
     @AppStorage("pref.liveBackground") private var liveBackground = true
     @AppStorage("pref.theme") private var theme = "auto"
+    @AppStorage("gallery.reveal") private var galleryReveal = true
     @State private var confirmLogout = false
     @State private var cacheBytes: Int? = nil
     @State private var clearing = false
@@ -118,6 +119,30 @@ struct SettingsView: View {
                         Text("深色").tag("dark")
                     }
                     .pickerStyle(.segmented)
+                }
+
+                Section {
+                    Toggle("启动时展示新插画", isOn: $galleryReveal)
+                    NavigationLink {
+                        GalleryView()
+                    } label: {
+                        HStack {
+                            Label("插画图库", systemImage: "photo.on.rectangle.angled")
+                            Spacer()
+                            if store.galleryGenerating {
+                                Text("正在画…").font(.caption).foregroundStyle(.secondary)
+                            } else if !store.gallery.isEmpty {
+                                Text("\(store.gallery.count) 张").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if store.backgroundImage != nil {
+                        Button("恢复渐变背景", systemImage: "circle.lefthalf.filled") { store.clearBackground() }
+                    }
+                } header: {
+                    Text("插画背景")
+                } footer: {
+                    Text("服务器用 Gemini 网页按作品的人物卡画插画，始终备好一张新的：每次打开先清晰展示，几秒后（或点一下）化成模糊背景；看过就在后台画下一张。喜欢的点「用作背景」就固定下来，图都存在本机。")
                 }
 
                 Section("阅读") {

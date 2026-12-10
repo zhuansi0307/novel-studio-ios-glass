@@ -48,6 +48,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         # iPhone Pro 的 120Hz：不声明的话 App 自己的动画（玻璃形变、过渡、背景）最高只有 60 帧
         CADisableMinimumFrameDurationOnPhone: true
+        NSPhotoLibraryAddUsageDescription: 把喜欢的插画存到相册
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
         UIBackgroundModes:

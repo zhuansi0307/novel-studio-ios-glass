@@ -70,6 +70,14 @@ final class StudioStore {
     var toast: String? = nil
     /// 当前显示着的内页（聊天、阅读器、作品、文件）数量；大于 0 时收起标签栏配件。
     var detailScreens = 0
+    // 插画图库：启动时先清晰展示一张新图，再模糊成背景
+    var gallery: [GalleryItem] = []
+    var galleryGenerating = false
+    var galleryError = ""
+    var reveal: GalleryItem? = nil
+    var backgroundImage: UIImage? = nil
+    var backgroundId = ""
+    @ObservationIgnored var backgroundedAt: Date? = nil
     // 偏好
     var liveActivitiesEnabled: Bool {
         didSet {
@@ -389,6 +397,7 @@ final class StudioStore {
             // 只刷新屏幕上开着的聊天；其他的等点开时再增量拉
             for id in visibleChats.keys { await loadChat(id, silent: true) }
             schedulePrefetch()
+            Task { await refreshGallery() }
         } catch {
             handleBackground(error)
         }
@@ -485,6 +494,9 @@ final class StudioStore {
             bootstrap?.workspaceWriters[data["system"].str] = WriterConfig(json: data["writer"])
         case "accounts":
             Task { await reloadAccounts() }
+        case "gallery":
+            // 服务器画好了新图 / 开始画 / 失败：刷新图库，新图提前下到本机
+            Task { await refreshGallery() }
         case "books":
             let system = data["system"].str
             booksVersion[system, default: 0] += 1
@@ -599,12 +611,18 @@ final class StudioStore {
         case .active:
             isActive = true
             endBackgroundTask()
+            // 在后台放了十分钟以上再回来，也算一次「打开」：有新插画就展示
+            if isLoggedIn, !demoMode, let since = backgroundedAt, Date().timeIntervalSince(since) > 600 {
+                prepareLaunchGallery()
+            }
+            backgroundedAt = nil
             if isLoggedIn && bootstrap != nil {
                 startPolling()
                 Task { await seedActivities() }
             }
         case .background:
             isActive = false
+            backgroundedAt = Date()
             flushPersist()
             persistBootstrap()
             beginBackgroundTask()

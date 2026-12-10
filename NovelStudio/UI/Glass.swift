@@ -25,9 +25,25 @@ struct AmbientBackground: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("pref.liveBackground") private var live = true
+    @Environment(StudioStore.self) private var store
 
     var body: some View {
         let animate = live && !reduceMotion
+        ZStack {
+            if !vivid, let image = store.backgroundImage {
+                GalleryBackground(image: image, animate: animate)
+                    .id(store.backgroundId)
+                    .transition(.opacity)
+            } else {
+                mesh(animate)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.9), value: store.backgroundId)
+        .ignoresSafeArea()
+    }
+
+    private func mesh(_ animate: Bool) -> some View {
         TimelineView(.animation(minimumInterval: nil, paused: !animate)) { context in
             MeshGradient(
                 width: 3, height: 3,
