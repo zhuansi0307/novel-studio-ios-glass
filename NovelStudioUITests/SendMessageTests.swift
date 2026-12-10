@@ -78,7 +78,13 @@ final class JumpToLatestTests: XCTestCase {
         app.launchArguments = ["-demo", "-demoLongChat"]
         app.launch()
         let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "第 60 条消息")).firstMatch
-        XCTAssertTrue(last.waitForExistence(timeout: 180), "打开时没有停在最后一条")
+        let opened = last.waitForExistence(timeout: 60)
+        if !opened {
+            let shown = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "条消息")).allElementsBoundByIndex
+                .prefix(12).map { String($0.label.prefix(8)) }
+            print("VISIBLE_MESSAGES \(shown)")
+        }
+        XCTAssertTrue(opened, "打开时没有停在最后一条")
         for _ in 0..<6 { app.swipeDown() }
         sleep(1)
         XCTAssertFalse(last.exists && last.isHittable, "往上翻之后最后一条还在屏幕上，测试没翻上去")

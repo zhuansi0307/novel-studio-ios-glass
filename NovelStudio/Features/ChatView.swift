@@ -21,6 +21,8 @@ struct ChatView: View {
     @State private var finishedTick = 0
     @State private var sendTick = 0
     @State private var showCompact = false
+    /// 用户自己滑过了（之后不再自动滚到底打扰他）。
+    @State private var userScrolled = false
     @State private var showBindBook = false
     @State private var opened: OpenedPath? = nil
 
@@ -159,13 +161,18 @@ struct ChatView: View {
                 UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             })
             .accessibilityIdentifier("messageList")
+            .onScrollPhaseChange { _, phase in
+                if phase == .interacting { userScrolled = true }
+            }
             .onAppear {
-                // 打开聊天时保证停在最新消息：等这一帧排好版再滚到底（长聊天是懒加载的，默认锚点偶尔停不到底）
+                // 打开聊天时保证停在最新消息：从列表点进来有放大过渡，过渡中滚动会被忽略；
+                // 长聊天又是懒加载的，默认锚点偶尔停不到底。过渡中和过渡后各滚一次，用户自己一滑就不再管。
                 Task {
-                    try? await Task.sleep(for: .milliseconds(80))
-                    proxy.scrollTo("bottom", anchor: .bottom)
-                    try? await Task.sleep(for: .milliseconds(300))
-                    if nearBottom { proxy.scrollTo("bottom", anchor: .bottom) }
+                    for delay in [60, 380, 850] {
+                        try? await Task.sleep(for: .milliseconds(delay))
+                        if userScrolled { return }
+                        proxy.scrollTo("bottom", anchor: .bottom)
+                    }
                 }
             }
             .onScrollGeometryChange(for: Bool.self) { geo in
