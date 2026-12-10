@@ -7,6 +7,7 @@ struct GalleryItem: Identifiable, Hashable {
     let id: String
     let character: String
     let scene: String
+    let style: String
     let book: String
     let created: Double
     var seen: Bool
@@ -16,6 +17,7 @@ struct GalleryItem: Identifiable, Hashable {
         id = j["id"].str
         character = j["character"].str
         scene = j["scene"].str
+        style = j["style"].str
         book = j["book"].str
         created = j["created"].double ?? 0
         seen = j["seen"].bool
@@ -24,6 +26,14 @@ struct GalleryItem: Identifiable, Hashable {
 
     var title: String { character.isEmpty ? "插画" : character }
     var bookName: String { book.split(separator: "/").last.map(String.init) ?? book }
+    var caption: String { [style, scene].filter { !$0.isEmpty }.joined(separator: " · ") }
+}
+
+/// 画风：服务器的预设 + 自己写的。
+struct GalleryStyle: Identifiable, Hashable {
+    let name: String
+    let custom: Bool
+    var id: String { name }
 }
 
 /// 图库：图片存在本机 Application Support/StudioGallery，同一张只下一次。
@@ -57,6 +67,7 @@ extension StudioStore {
     func prepareLaunchGallery() {
         if gallery.isEmpty, let j = cache.json("gallery") {
             gallery = j["items"].array.map(GalleryItem.init(json:))
+            applyGalleryMeta(j)
         }
         if galleryRevealEnabled, reveal == nil,
            let next = gallery.first(where: { !$0.seen && $0.id != lastRevealed && hasLocalImage($0.id) }) {
@@ -69,11 +80,54 @@ extension StudioStore {
         guard !demoMode, isLoggedIn else { return }
         guard let j = try? await api.get("/api/gallery", cacheKey: "gallery") else { return }
         gallery = j["items"].array.map(GalleryItem.init(json:))
-        galleryGenerating = !j["generating"].isNull
-        galleryError = j["error"].str
+        applyGalleryMeta(j)
         // 下一张没看过的新图提前下到本机，下次启动直接展示
         if let next = gallery.first(where: { !$0.seen }), !hasLocalImage(next.id) {
             _ = try? await galleryImage(next.id)
+        }
+    }
+
+    private func applyGalleryMeta(_ j: JSON) {
+        galleryGenerating = !j["generating"].isNull
+        galleryGeneratingStyle = j["generating"]["style"].str
+        galleryError = j["error"].str
+        if !j["styles"].isNull {
+            galleryStyles = j["styles"].array.map { GalleryStyle(name: $0["name"].str, custom: $0["custom"].bool) }
+            gallerySelected = j["selected"].array.map(\.str)
+        }
+    }
+
+    /// 选中 / 取消一个画风（先在本机改，立刻有反应）。
+    func toggleGalleryStyle(_ name: String) {
+        if gallerySelected.contains(name) { gallerySelected.removeAll { $0 == name } } else { gallerySelected.append(name) }
+        saveGalleryStyles()
+    }
+
+    func addCustomStyle(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !galleryStyles.contains(where: { $0.name == t }) else { return }
+        galleryStyles.append(GalleryStyle(name: t, custom: true))
+        gallerySelected.append(t)
+        saveGalleryStyles()
+    }
+
+    func removeCustomStyle(_ name: String) {
+        galleryStyles.removeAll { $0.name == name && $0.custom }
+        gallerySelected.removeAll { $0 == name }
+        saveGalleryStyles()
+    }
+
+    private func saveGalleryStyles() {
+        let selected = gallerySelected
+        let custom = galleryStyles.filter(\.custom).map(\.name)
+        galleryStyleSave?.cancel()
+        galleryStyleSave = Task {
+            try? await Task.sleep(for: .milliseconds(500))  // 连点几个画风只发一次
+            guard !Task.isCancelled else { return }
+            do {
+                try await api.call("POST", "/api/gallery/settings", body: ["selected": selected, "custom": custom])
+                await refreshGallery()
+            } catch { report(error) }
         }
     }
 
@@ -173,11 +227,12 @@ extension StudioStore {
         } catch { report(error) }
     }
 
-    func generateGalleryNow() async {
+    func generateGalleryNow(style: String = "") async {
         do {
-            try await api.call("POST", "/api/gallery/generate", body: [:])
+            try await api.call("POST", "/api/gallery/generate", body: ["style": style])
             galleryGenerating = true
-            toast = "开始画了，一两分钟后好"
+            galleryGeneratingStyle = style
+            toast = style.isEmpty ? "开始画了，两三分钟后好" : "开始画「\(style)」，两三分钟后好"
         } catch { report(error) }
     }
 }

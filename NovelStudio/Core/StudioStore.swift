@@ -74,6 +74,10 @@ final class StudioStore {
     var gallery: [GalleryItem] = []
     var galleryGenerating = false
     var galleryError = ""
+    var galleryStyles: [GalleryStyle] = []
+    var gallerySelected: [String] = []
+    var galleryGeneratingStyle = ""
+    @ObservationIgnored var galleryStyleSave: Task<Void, Never>? = nil
     var reveal: GalleryItem? = nil
     var backgroundImage: UIImage? = nil
     var backgroundId = ""

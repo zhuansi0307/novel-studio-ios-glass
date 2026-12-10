@@ -58,8 +58,8 @@ struct GalleryRevealView: View {
                     Text("· " + item.bookName).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
-            if !item.scene.isEmpty {
-                Text(item.scene).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            if !item.caption.isEmpty {
+                Text(item.caption).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
@@ -148,6 +148,7 @@ struct GalleryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 status
+                GalleryStylePicker()
                 LazyVGrid(columns: columns, spacing: 10) {
                     ForEach(store.gallery) { item in
                         NavigationLink {
@@ -171,8 +172,15 @@ struct GalleryView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task { await store.generateGalleryNow() }
+                Menu {
+                    Button("按选中的画风随机", systemImage: "shuffle") {
+                        Task { await store.generateGalleryNow() }
+                    }
+                    Section("指定画风") {
+                        ForEach(store.galleryStyles) { style in
+                            Button(style.name) { Task { await store.generateGalleryNow(style: style.name) } }
+                        }
+                    }
                 } label: {
                     Label("再画一张", systemImage: "paintbrush.pointed")
                 }
@@ -186,7 +194,7 @@ struct GalleryView: View {
     @ViewBuilder
     private var status: some View {
         if store.galleryGenerating {
-            Label("Gemini 正在画下一张…", systemImage: "paintbrush.pointed")
+            Label(store.galleryGeneratingStyle.isEmpty ? "Gemini 正在画下一张…" : "Gemini 正在画「\(store.galleryGeneratingStyle)」…", systemImage: "paintbrush.pointed")
                 .symbolEffect(.pulse, options: .repeating)
                 .font(.footnote)
                 .padding(.horizontal, 14)
@@ -261,7 +269,7 @@ struct GalleryDetailView: View {
             }
             VStack(alignment: .leading, spacing: 10) {
                 Text(item.title + (item.bookName.isEmpty ? "" : " · " + item.bookName)).font(.headline)
-                if !item.scene.isEmpty { Text(item.scene).font(.caption).foregroundStyle(.secondary) }
+                if !item.caption.isEmpty { Text(item.caption).font(.caption).foregroundStyle(.secondary) }
                 GlassEffectContainer(spacing: 8) {
                     HStack(spacing: 8) {
                         Button {
@@ -318,5 +326,141 @@ struct GalleryDetailView: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - 画风选择：点一下选中 / 取消，可以多选，之后每张从选中的里随机挑一个
+
+struct GalleryStylePicker: View {
+    @Environment(StudioStore.self) private var store
+    @State private var adding = false
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("画风", systemImage: "paintpalette").font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(store.gallerySelected.isEmpty ? "没选：从全部预设里随机" : "已选 \(store.gallerySelected.count) 种，每张随机挑一种")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            FlowLayout(spacing: 8) {
+                ForEach(store.galleryStyles) { style in
+                    let on = store.gallerySelected.contains(style.name)
+                    Button {
+                        withAnimation(.snappy) { store.toggleGalleryStyle(style.name) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            if on { Image(systemName: "checkmark").font(.caption2.bold()) }
+                            Text(style.name).lineLimit(1)
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(on ? Color.white : Color.primary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background {
+                            Capsule().fill(on ? Color.accentColor : Color.primary.opacity(0.07))
+                        }
+                    }
+                    .buttonStyle(.pressable)
+                    .contextMenu {
+                        Button("用这个画风画一张", systemImage: "paintbrush.pointed") {
+                            Task { await store.generateGalleryNow(style: style.name) }
+                        }
+                        if style.custom {
+                            Button("删除这个画风", systemImage: "trash", role: .destructive) {
+                                withAnimation(.snappy) { store.removeCustomStyle(style.name) }
+                            }
+                        }
+                    }
+                }
+                Button {
+                    withAnimation(.snappy) { adding = true }
+                    focused = true
+                } label: {
+                    Label("自己写", systemImage: "plus").font(.footnote)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background { Capsule().strokeBorder(Color.primary.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) }
+                }
+                .buttonStyle(.pressable)
+            }
+            if adding {
+                HStack(spacing: 8) {
+                    TextField("比如：厚涂二次元，暗黑哥特，莫奈印象派", text: $draft)
+                        .focused($focused)
+                        .submitLabel(.done)
+                        .onSubmit(add)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background { Capsule().fill(Color.primary.opacity(0.06)) }
+                    Button("添加", action: add)
+                        .buttonStyle(.glassProminent)
+                        .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            Text("长按画风可以直接用它画一张；自己写的长按可删除。换了画风后，备好的那张如果不是新画风，会收进图库并按新画风重画。")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .cardSurface(22)
+    }
+
+    private func add() {
+        let t = draft
+        withAnimation(.snappy) {
+            store.addCustomStyle(t)
+            draft = ""
+            adding = false
+        }
+        focused = false
+    }
+}
+
+/// 自动换行的横排布局（画风标签用）。
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
+        let width = rows.map(\.width).max() ?? 0
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for index in row.items {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private struct Row { var items: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = [Row()]
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = rows[rows.count - 1].items.isEmpty ? size.width : rows[rows.count - 1].width + spacing + size.width
+            if needed > width, !rows[rows.count - 1].items.isEmpty {
+                rows.append(Row())
+            }
+            var row = rows[rows.count - 1]
+            row.width = row.items.isEmpty ? size.width : row.width + spacing + size.width
+            row.height = max(row.height, size.height)
+            row.items.append(index)
+            rows[rows.count - 1] = row
+        }
+        return rows.filter { !$0.items.isEmpty }
     }
 }
