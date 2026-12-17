@@ -6,7 +6,7 @@ struct NewChatSheet: View {
 
     @State private var system: String
     @State private var book: String
-    @State private var mode: String
+    @State private var style: String
     @State private var selection = EngineSelection()
     @State private var initialized = false
     @State private var text = ""
@@ -17,7 +17,7 @@ struct NewChatSheet: View {
     init(preset: NewChatPreset?) {
         _system = State(initialValue: preset?.system ?? "webnovel")
         _book = State(initialValue: preset?.book ?? "")
-        _mode = State(initialValue: preset?.mode ?? "work")
+        _style = State(initialValue: preset?.style ?? (UserDefaults.standard.string(forKey: "pref.chatStyle") == "create" ? "create" : "edit"))
         _text = State(initialValue: preset?.text ?? "")
     }
 
@@ -31,13 +31,13 @@ struct NewChatSheet: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    Picker("模式", selection: $mode) {
-                        Text("工作").tag("work")
-                        Text("聊剧情").tag("discussion")
+                    Picker("聊法", selection: $style) {
+                        Text("修改").tag("edit")
+                        Text("创新").tag("create")
                     }
                     .pickerStyle(.segmented)
                 } footer: {
-                    Text(mode == "discussion" ? "聊剧情只读不写，讨论满意后可以一键「按建议修改」。" : "工作模式下 AI 会直接读写项目文件。")
+                    Text(style == "create" ? "创新模式：放开想，给你几个不同方向的方案，会标出和现有设定冲突的地方。" : "修改模式：以现有设定为准，先核对再给建议。聊定了点「写进去」就写进设定集和大纲。")
                 }
                 .glassRows()
 
@@ -58,9 +58,9 @@ struct NewChatSheet: View {
                 .glassRows()
 
                 Section {
-                    TextField(mode == "discussion" ? "想聊的剧情问题" : "比如：接着写下一章，节奏快一点", text: $text, axis: .vertical)
+                    TextField(style == "create" ? "想到什么新点子？" : "聊剧情、改设定，或者：写第 3 章", text: $text, axis: .vertical)
                         .lineLimit(3...8)
-                    let commands = mode == "discussion" ? [] : store.commands(for: system)
+                    let commands = store.commands(for: system)
                     if !commands.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             GlassEffectContainer(spacing: 8) {
@@ -81,8 +81,15 @@ struct NewChatSheet: View {
                 }
                 .glassRows()
 
-                // 主任务引擎默认用工作区设置（原创默认可能是 Antigravity）；正文写手默认沿用工作区
-                EngineSections(selection: $selection, system: system, showWriter: mode == "work", showPolish: false)
+                // 模型与写手只有一份统一设置（聊天里点模型标签或在设置里改），这里只显示
+                Section {
+                    Label(store.modelLabel(for: selection) + " · 正文 " + store.writerDescription(WriterConfig(), system: system),
+                          systemImage: selection.main.engine == "antigravity" ? "atom" : "cpu")
+                        .font(.footnote)
+                } header: {
+                    Text("模型与写手（统一设置）")
+                }
+                .glassRows()
 
                 if let errorText {
                     Section {
@@ -143,7 +150,7 @@ struct NewChatSheet: View {
         errorText = nil
         Task {
             do {
-                let id = try await store.createChat(system: system, book: book, mode: mode, text: text, selection: selection)
+                let id = try await store.createChat(system: system, book: book, style: style, text: text, selection: selection)
                 dismiss()
                 store.openChat(id)
             } catch {

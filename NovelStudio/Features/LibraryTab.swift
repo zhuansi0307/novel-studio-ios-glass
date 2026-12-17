@@ -398,9 +398,9 @@ struct BookDetailView: View {
                         }
                         .buttonStyle(.glass)
                         Button {
-                            store.presentNewChat(NewChatPreset(system: book.system, book: book.rel, mode: "discussion"))
+                            store.presentNewChat(NewChatPreset(system: book.system, book: book.rel, mode: "work", style: "create"))
                         } label: {
-                            Label("聊剧情", systemImage: "bubble.left.and.bubble.right")
+                            Label("创新脑洞", systemImage: "sparkles")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glass)

@@ -216,7 +216,15 @@ struct ChatEngineSheet: View {
                     }
                     .glassRows()
                 }
-                EngineSections(selection: $selection, system: meta.system)
+                if !meta.isTask {
+                    Section {
+                        Label("这里设一次就全部生效：当前聊天、其他聊天和以后的新聊天都用这套模型与写手，网页版也同步。", systemImage: "checkmark.circle")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .glassRows()
+                }
+                EngineSections(selection: $selection, system: meta.system, workspace: !meta.isTask)
                     .disabled(meta.queued)
                 if let errorText {
                     Section {
@@ -250,7 +258,15 @@ struct ChatEngineSheet: View {
         errorText = nil
         Task {
             do {
-                try await store.applySelection(meta.id, selection)
+                if meta.isTask {
+                    try await store.applySelection(meta.id, selection)
+                } else {
+                    // 存成统一设置，再让当前聊天跟上（写手清空 = 跟随统一设置）
+                    try await store.saveWorkspaceDefaults(system: meta.system, selection: selection)
+                    var current = selection
+                    current.writer = WriterConfig()
+                    try await store.applySelection(meta.id, current)
+                }
                 dismiss()
             } catch {
                 errorText = error.localizedDescription

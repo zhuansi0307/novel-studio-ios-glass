@@ -141,6 +141,8 @@ struct ChatMeta: Identifiable, Hashable {
     var model: String
     var effort: String
     var mode: String
+    /// 聊法：edit 修改模式 / create 创新模式。
+    var style: String
     var engine: String
     var mainModel: String
     var taskType: String?
@@ -163,6 +165,7 @@ struct ChatMeta: Identifiable, Hashable {
         model = j["model"].str
         effort = j["effort"].str
         mode = j["mode"].string ?? "work"
+        style = j["style"].string == "create" ? "create" : "edit"
         engine = j["main"]["engine"].string ?? "claude"
         mainModel = j["main"]["model"].str
         let task = j["task"]
@@ -179,7 +182,9 @@ struct ChatMeta: Identifiable, Hashable {
         writer = WriterConfig(json: j["writer"])
     }
 
-    var isDiscussion: Bool { mode == "discussion" }
+    /// 写作 / 聊剧情已合并成一种聊天（2026-12），旧聊天发下一条时服务器会自动转过来。
+    var isDiscussion: Bool { false }
+    var isCreative: Bool { style == "create" }
     var isTask: Bool { taskType != nil }
     var updatedDate: Date { Date(timeIntervalSince1970: updated / 1000) }
     var bookName: String { book.split(separator: "/").last.map(String.init) ?? book }
@@ -188,7 +193,7 @@ struct ChatMeta: Identifiable, Hashable {
     var dict: [String: Any] {
         var d: [String: Any] = [
             "id": id, "title": title, "system": system, "book": book, "model": model, "effort": effort,
-            "mode": mode, "main": ["engine": engine, "model": mainModel] as [String: Any],
+            "mode": mode, "style": style, "main": ["engine": engine, "model": mainModel] as [String: Any],
             "updated": updated, "created": created, "running": running, "queued": queued,
             "ctx": ctx, "pinned": pinned, "account": account, "writer": writer.dict,
         ]

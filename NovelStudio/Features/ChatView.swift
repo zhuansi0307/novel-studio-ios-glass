@@ -8,8 +8,6 @@ struct ChatView: View {
 
     @State private var draft = ""
     @State private var sending = false
-    @State private var applyTarget: ChatMessage? = nil
-    @State private var applyNote = ""
     @State private var applying = false
     @State private var showRename = false
     @State private var showEngine = false
@@ -110,11 +108,9 @@ struct ChatView: View {
         })
         .sheet(isPresented: $showEngine) {
             if let m = meta {
-                ChatEngineSheet(meta: m, initial: store.selection(for: m))
+                // 普通聊天的模型与写手只有一份统一设置；固定任务保留发起时的选择
+                ChatEngineSheet(meta: m, initial: m.isTask ? store.selection(for: m) : store.workspaceSelection(system: m.system))
             }
-        }
-        .sheet(item: $applyTarget) { message in
-            applySheet(message)
         }
     }
 
@@ -124,6 +120,7 @@ struct ChatView: View {
     private func content(_ d: ChatDetail) -> some View {
         let m = meta ?? d.meta
         let latestProposal = latestProposalId(d, meta: m)
+        let canApplyAny = !m.book.isEmpty && !m.isTask && !m.running
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18) {
@@ -133,16 +130,18 @@ struct ChatView: View {
                     }
                     if d.messages.isEmpty {
                         ContentUnavailableView {
-                            Label(m.isDiscussion ? "聊聊剧情" : "开始吧", systemImage: m.isDiscussion ? "bubble.left.and.bubble.right" : "sparkles")
+                            Label("开始吧", systemImage: "sparkles")
                         } description: {
-                            Text(m.isDiscussion ? "讨论模式只读不写，确认后可以一键应用建议。" : "输入要求，或者点下面的快捷命令。")
+                            Text("聊剧情、改设定都在这里。聊定了点「写进去」，AI 就把它写进设定集和大纲。")
                         }
                         .padding(.top, 30)
                     }
                     ForEach(d.messages, id: \.stableId) { message in
                         MessageRow(message: message,
                                    canApply: message.id == latestProposal,
-                                   onApply: { applyNote = ""; applyTarget = message })
+                                   canApplyAny: canApplyAny && message.role == "assistant",
+                                   onApply: { applyReply(nil) },
+                                   onApplyThis: { applyReply(message.id == latestProposal ? nil : message.id) })
                             .equatable()
                             .id(message.stableId)
                             .transition(.bubble)
@@ -210,11 +209,14 @@ struct ChatView: View {
                     running: m.running,
                     queued: m.queued,
                     sending: sending,
-                    discussion: m.isDiscussion,
-                    commands: m.isDiscussion ? [] : store.commands(for: m.system),
+                    style: m.style,
+                    commands: store.commands(for: m.system),
                     systemName: store.systemShort(m.system),
-                    canToggleMode: !m.isTask && !m.running,
-                    onToggleMode: { Task { await store.setMode(chatId, m.isDiscussion ? "work" : "discussion") } },
+                    canToggleStyle: !m.isTask,
+                    onStyle: { style in
+                        Task { await store.setStyle(chatId, style) }
+                        store.toast = style == "create" ? "创新模式：放开想，给你几个不同方向" : "修改模式：以现有设定为准"
+                    },
                     onSend: send,
                     onStop: { Task { await store.stop(chatId) } }
                 )
@@ -286,13 +288,31 @@ struct ChatView: View {
         .disabled(loadingOlder)
     }
 
-    /// 讨论模式下最新一条可应用的建议。
+    /// 最新一条可以「写进去」的回复（绑定了作品的普通聊天）。
     private func latestProposalId(_ d: ChatDetail, meta m: ChatMeta) -> String? {
-        guard m.isDiscussion, !m.book.isEmpty, !m.running else { return nil }
+        guard !m.isTask, !m.book.isEmpty, !m.running, !applying else { return nil }
         guard let last = d.messages.last(where: { $0.role == "assistant" || $0.role == "user" }),
               last.role == "assistant", last.status == "done", !last.compact,
               !last.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return last.id
+    }
+
+    /// 「写进去」：就在当前聊天里写，不开新窗口。messageId 为空 = 以最新一条为准。
+    private func applyReply(_ messageId: String?) {
+        guard !applying, !sending, meta?.running != true else {
+            store.toast = "等它说完再写进去"
+            return
+        }
+        applying = true
+        sendTick += 1
+        Task {
+            do {
+                try await store.applyReply(chatId: chatId, messageId: messageId)
+            } catch {
+                store.report(error)
+            }
+            applying = false
+        }
     }
 
     private func send() {
@@ -319,18 +339,17 @@ struct ChatView: View {
         Menu {
             if let m = meta {
                 if !m.isTask {
-                    Picker("模式", selection: Binding(get: { m.mode }, set: { mode in Task { await store.setMode(chatId, mode) } })) {
-                        Label("工作", systemImage: "hammer").tag("work")
-                        Label("聊剧情", systemImage: "bubble.left.and.bubble.right").tag("discussion")
+                    Picker("聊法", selection: Binding(get: { m.style }, set: { style in Task { await store.setStyle(chatId, style) } })) {
+                        Label("修改模式", systemImage: "pencil.and.list.clipboard").tag("edit")
+                        Label("创新模式", systemImage: "sparkles").tag("create")
                     }
-                    .disabled(m.running)
                 }
                 Button {
                     showEngine = true
                 } label: {
                     Label("模型与写手：\(store.modelLabel(m))", systemImage: m.engine == "antigravity" ? "atom" : "cpu")
                 }
-                if !m.isDiscussion && !m.isTask {
+                if !m.isTask {
                     Button {
                         showBindBook = true
                     } label: {
@@ -381,60 +400,6 @@ struct ChatView: View {
         showCompact = true
     }
 
-    // MARK: - 应用剧情建议
-
-    private func applySheet(_ message: ChatMessage) -> some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Text(message.text)
-                        .font(.callout)
-                        .lineLimit(12)
-                        .foregroundStyle(.secondary)
-                } header: {
-                    Text("要应用的建议")
-                }
-                .glassRows()
-                Section {
-                    TextField("比如：只改大纲和人物卡，正文不动", text: $applyNote, axis: .vertical)
-                        .lineLimit(2...6)
-                } header: {
-                    Text("确认的范围（可空）")
-                } footer: {
-                    Text("会新开一个执行聊天，先核对项目现状，再按范围修改大纲、设定和人物资料。")
-                }
-                .glassRows()
-            }
-            .navigationTitle("按建议修改")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { applyTarget = nil }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        applying = true
-                        let note = applyNote
-                        Task {
-                            do {
-                                let id = try await store.applyDiscussion(chatId: chatId, messageId: message.id, note: note)
-                                applyTarget = nil
-                                if !id.isEmpty { store.openChat(id) }
-                            } catch {
-                                store.report(error)
-                            }
-                            applying = false
-                        }
-                    } label: {
-                        if applying { ProgressView() } else { Text("确认修改") }
-                    }
-                    .buttonStyle(.glassProminent)
-                    .disabled(applying)
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-    }
 }
 
 /// 聊天顶部的玻璃信息条：工作区、作品、模型、上下文占用。
@@ -459,8 +424,10 @@ struct ChatInfoStrip: View {
                     .buttonStyle(.pressable)
                     .accessibilityHint("点开修改模型与写手")
                     GlassChip(text: "正文 " + store.writerDescription(meta.writer, system: meta.system), icon: "pencil.line")
-                    if meta.isDiscussion {
-                        GlassChip(text: "聊剧情", icon: "bubble.left.and.bubble.right", tint: .teal)
+                    if !meta.isTask {
+                        GlassChip(text: meta.isCreative ? "创新模式" : "修改模式",
+                                  icon: meta.isCreative ? "sparkles" : "pencil.and.list.clipboard",
+                                  tint: meta.isCreative ? .purple : nil)
                     }
                     if let label = meta.taskLabel {
                         GlassChip(text: label, icon: "list.bullet.clipboard", tint: .orange)

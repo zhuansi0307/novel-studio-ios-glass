@@ -89,7 +89,7 @@ struct SettingsView: View {
                 } header: {
                     Text("模型与写手（工作区默认）")
                 } footer: {
-                    Text("新聊天和新任务默认用这里的主任务引擎（Claude Code 或 Antigravity CLI）和正文写手；和网页版共用，改了两边都生效。单个聊天点顶部的模型标签可以单独改。")
+                    Text("新聊天和新任务默认用这里的主任务引擎（Claude Code 或 Antigravity CLI）和正文写手；和网页版共用，改了两边都生效。在聊天里点模型标签改也是改这一份，全部聊天一起生效。")
                 }
                 .glassRows()
 

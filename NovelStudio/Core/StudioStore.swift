@@ -35,6 +35,7 @@ struct NewChatPreset: Equatable {
     var system: String?
     var book: String?
     var mode: String?
+    var style: String? = nil
     /// 预填的第一句话（例如拆解命令）。
     var text: String? = nil
 }
@@ -103,6 +104,11 @@ final class StudioStore {
     }
     var defaultEffort: String {
         didSet { UserDefaults.standard.set(defaultEffort, forKey: "pref.effort") }
+    }
+    /// 新聊天默认的聊法（上次选的）：edit 修改 / create 创新。
+    var defaultStyle: String {
+        get { UserDefaults.standard.string(forKey: "pref.chatStyle") == "create" ? "create" : "edit" }
+        set { UserDefaults.standard.set(newValue, forKey: "pref.chatStyle") }
     }
     /// 新聊天默认用的 Claude 账号（空 = 服务器默认账号）。
     var defaultAccount: String {
@@ -212,6 +218,12 @@ final class StudioStore {
         }
         let account = accounts.count > 1 ? accountName(meta.account) + " · " : ""
         return account + modelName(meta.model) + (meta.effort.isEmpty ? "" : " · " + effortName(meta.effort))
+    }
+
+    /// 新聊天页显示用：一份选择对应的模型名。
+    func modelLabel(for selection: EngineSelection) -> String {
+        if selection.main.engine == "antigravity" { return "Antigravity · " + agyName(selection.main.model) }
+        return modelName(selection.model) + (selection.effort.isEmpty ? "" : " · " + effortName(selection.effort))
     }
 
     // MARK: - 主任务引擎与写手
@@ -923,7 +935,7 @@ final class StudioStore {
         #endif
         do {
             let j = try await api.call("POST", "/api/chats/\(chatId)/send",
-                                       body: ["text": text, "mode": d.meta.mode, "requestId": rid], timeout: 60)
+                                       body: ["text": text, "style": d.meta.style, "requestId": rid], timeout: 60)
             let message = ChatMessage(json: j["message"])
             if !message.id.isEmpty { upsertMessage(message, in: chatId) }
         } catch {
@@ -932,11 +944,12 @@ final class StudioStore {
         }
     }
 
-    func createChat(system: String, book: String, mode: String, text: String, selection: EngineSelection) async throws -> String {
+    func createChat(system: String, book: String, style: String, text: String, selection: EngineSelection) async throws -> String {
         var body = selection.fields
         body["system"] = system
         body["book"] = book
-        body["mode"] = mode
+        body["style"] = style
+        defaultStyle = style
         body["requestId"] = Self.requestId()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { body["text"] = trimmed }
@@ -983,6 +996,41 @@ final class StudioStore {
         } catch {
             if let before { applyLocal(id) { $0 = before } }
             report(error)
+        }
+    }
+
+    /// 切换聊法（修改 / 创新）：先改本地，再告诉服务器；也记成新聊天的默认。
+    func setStyle(_ id: String, _ style: String) async {
+        let previous = chats.first { $0.id == id }?.style ?? details[id]?.meta.style
+        applyLocal(id) { $0.style = style }
+        defaultStyle = style
+        do {
+            let j = try await api.call("POST", "/api/chats/\(id)/update", body: ["style": style])
+            let meta = ChatMeta(json: j["chat"])
+            if !meta.id.isEmpty { upsertMeta(meta, fromEvent: false) }
+        } catch {
+            if let previous { applyLocal(id) { $0.style = previous } }
+            report(error)
+        }
+    }
+
+    /// 「写进去」：就在这个聊天里让 AI 把聊定的内容写进设定集、大纲、人物卡。messageId 为空 = 以最新一条为准。
+    func applyReply(chatId: String, messageId: String?) async throws {
+        let rid = Self.requestId()
+        let label = messageId == nil ? "写进去" : "把这条写进去"
+        withAnimation(.smooth(duration: 0.3)) {
+            details[chatId]?.messages.append(ChatMessage(localUser: label, requestId: rid))
+        }
+        var body: [String: Any] = ["requestId": rid]
+        if let messageId { body["apply"] = messageId } else { body["apply"] = true }
+        if let style = details[chatId]?.meta.style { body["style"] = style }
+        do {
+            let j = try await api.call("POST", "/api/chats/\(chatId)/send", body: body, timeout: 60)
+            let message = ChatMessage(json: j["message"])
+            if !message.id.isEmpty { upsertMessage(message, in: chatId) }
+        } catch {
+            details[chatId]?.messages.removeAll { $0.pending && $0.requestId == rid }
+            throw error
         }
     }
 

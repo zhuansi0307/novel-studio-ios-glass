@@ -4,15 +4,19 @@ import UIKit
 struct MessageRow: View, Equatable {
     @Environment(StudioStore.self) private var store
     let message: ChatMessage
+    /// 最新一条回复下面显示「写进去」大按钮。
     var canApply = false
+    /// 任意一条回复都能长按「把这条写进去」。
+    var canApplyAny = false
     var onApply: () -> Void = {}
+    var onApplyThis: () -> Void = {}
 
     @State private var showActivity = false
     @State private var copied = false
 
     /// AI 输出时只有最后一条在变，其余消息直接跳过重绘。
     static func == (a: MessageRow, b: MessageRow) -> Bool {
-        a.canApply == b.canApply && a.message == b.message
+        a.canApply == b.canApply && a.canApplyAny == b.canApplyAny && a.message == b.message
     }
 
     var body: some View {
@@ -112,7 +116,7 @@ struct MessageRow: View, Equatable {
                 Button {
                     onApply()
                 } label: {
-                    Label("按这条建议修改", systemImage: "checkmark.seal")
+                    Label("写进去", systemImage: "square.and.pencil")
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 6)
                 }
@@ -122,6 +126,9 @@ struct MessageRow: View, Equatable {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
             Button("复制回复", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+            if canApplyAny && message.status == "done" && !message.compact && !message.text.isEmpty {
+                Button("把这条写进去", systemImage: "square.and.pencil") { onApplyThis() }
+            }
             if let error = message.error {
                 Button("复制错误", systemImage: "exclamationmark.triangle") { UIPasteboard.general.string = error }
             }

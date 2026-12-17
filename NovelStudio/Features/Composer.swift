@@ -6,11 +6,12 @@ struct Composer: View {
     let running: Bool
     let queued: Bool
     let sending: Bool
-    let discussion: Bool
+    /// 聊法：edit 修改 / create 创新。
+    var style = "edit"
     let commands: [StudioCommand]
     var systemName = ""
-    var canToggleMode = false
-    var onToggleMode: () -> Void = {}
+    var canToggleStyle = false
+    var onStyle: (String) -> Void = { _ in }
     let onSend: () -> Void
     let onStop: () -> Void
 
@@ -23,7 +24,7 @@ struct Composer: View {
 
     /// 输入「/」开头时匹配的命令（同网页版：只看第一个词，聊剧情模式不弹）。
     private var slashMatches: [StudioCommand] {
-        guard text.hasPrefix("/"), !discussion, !text.contains("\n") else { return [] }
+        guard text.hasPrefix("/"), !text.contains("\n") else { return [] }
         let query = text.dropFirst()
         guard !query.contains(" ") else { return [] }
         let q = query.lowercased()
@@ -38,21 +39,14 @@ struct Composer: View {
                 slashMenu
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if (!commands.isEmpty || canToggleMode) && text.isEmpty && !running {
+            if canToggleStyle || (!commands.isEmpty && text.isEmpty && !running) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     GlassEffectContainer(spacing: 8) {
                         HStack(spacing: 8) {
-                            if canToggleMode {
-                                Button(action: onToggleMode) {
-                                    Label(discussion ? "回到工作" : "聊剧情",
-                                          systemImage: discussion ? "hammer" : "bubble.left.and.bubble.right")
-                                        .font(.footnote.weight(.semibold))
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 7)
-                                }
-                                .buttonStyle(.pressable)
-                                .glassEffect(.regular.tint(Color.teal.opacity(discussion ? 0.0 : 0.25)), in: Capsule())
+                            if canToggleStyle {
+                                styleSwitch
                             }
+                            if text.isEmpty && !running {
                             ForEach(commands) { command in
                                 Button {
                                     text = command.text
@@ -65,6 +59,7 @@ struct Composer: View {
                                 }
                                 .buttonStyle(.pressable)
                                 .glassEffect(.regular, in: Capsule())
+                            }
                             }
                         }
                         .padding(.horizontal, 16)
@@ -126,10 +121,39 @@ struct Composer: View {
         .padding(.top, 8)
         .padding(.bottom, 8)
         .animation(.bouncy(duration: 0.4), value: running)
-        .sensoryFeedback(.impact(weight: .light), trigger: discussion)
+        .sensoryFeedback(.impact(weight: .light), trigger: style)
         .animation(.smooth(duration: 0.25), value: text.isEmpty)
         .animation(.smooth(duration: 0.25), value: canSend)
         .animation(.smooth(duration: 0.25), value: slashMatches.map(\.id))
+    }
+
+    /// 修改 / 创新 两段式开关：选中的那段带颜色。
+    private var styleSwitch: some View {
+        HStack(spacing: 2) {
+            ForEach([("edit", "修改", "pencil.and.list.clipboard"), ("create", "创新", "sparkles")], id: \.0) { item in
+                Button {
+                    if style != item.0 { onStyle(item.0) }
+                } label: {
+                    Label(item.1, systemImage: item.2)
+                        .font(.footnote.weight(style == item.0 ? .bold : .medium))
+                        .foregroundStyle(style == item.0 ? Color.white : Color.primary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background {
+                            if style == item.0 {
+                                Capsule().fill(item.0 == "create" ? Color.purple.gradient : Color.accentColor.gradient)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.pressable)
+                .accessibilityIdentifier("style-" + item.0)
+                .accessibilityAddTraits(style == item.0 ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .glassEffect(.regular, in: Capsule())
+        .animation(.snappy(duration: 0.25), value: style)
     }
 
     private var slashMenu: some View {
@@ -166,16 +190,16 @@ struct Composer: View {
         .padding(.horizontal, 12)
     }
 
-    /// 聊剧情模式输入框带一点青色，AI 在跑时带一点主题色。（不用 interactive：可交互的玻璃会抢触摸）
+    /// 创新模式输入框带一点紫色，AI 在跑时带一点主题色。（不用 interactive：可交互的玻璃会抢触摸）
     private var fieldGlass: Glass {
         if running { return Glass.regular.tint(Color.accentColor.opacity(0.10)) }
-        if discussion { return Glass.regular.tint(Color.teal.opacity(0.14)) }
+        if style == "create" { return Glass.regular.tint(Color.purple.opacity(0.12)) }
         return Glass.regular
     }
 
     private var placeholder: String {
         if queued { return "任务排队中…" }
         if running { return "AI 正在干活，可以先打草稿" }
-        return discussion ? "聊聊剧情，AI 只读不改" : "说点什么，/ 开头是命令"
+        return style == "create" ? "想到什么新点子？AI 给你几个方向" : "聊剧情、改设定，/ 开头是命令"
     }
 }
