@@ -1,12 +1,27 @@
 import SwiftUI
 
+/// 三种聊法：修改（全功能，直接动手改）、创新（不断抛新概念新点子）、优化（在现有内容上不断改进）。
+enum ChatStyle {
+    static let all = ["edit", "create", "optimize"]
+    static func normalize(_ s: String?) -> String { all.contains(s ?? "") ? s! : "edit" }
+    static func name(_ s: String) -> String { ["create": "创新", "optimize": "优化"][s] ?? "修改" }
+    static func icon(_ s: String) -> String { ["create": "sparkles", "optimize": "wand.and.stars"][s] ?? "pencil.and.list.clipboard" }
+    static func color(_ s: String) -> Color { s == "create" ? .purple : s == "optimize" ? .green : .accentColor }
+    static func tip(_ s: String) -> String {
+        ["create": "创新：不断提出新概念、新想法", "optimize": "优化：在现有内容上不断改进"][s] ?? "修改：全功能，让它改什么就直接改"
+    }
+    static func placeholder(_ s: String) -> String {
+        ["create": "聊个方向，它会不断抛新点子", "optimize": "想优化哪块？它会一轮轮找可改进的地方"][s] ?? "要改什么直接说，/ 开头是命令"
+    }
+}
+
 /// 底部玻璃输入栏：快捷命令胶囊 + 输入框 + 发送/停止。
 struct Composer: View {
     @Binding var text: String
     let running: Bool
     let queued: Bool
     let sending: Bool
-    /// 聊法：edit 修改 / create 创新。
+    /// 聊法：edit 修改 / create 创新 / optimize 优化。
     var style = "edit"
     let commands: [StudioCommand]
     var systemName = ""
@@ -127,10 +142,11 @@ struct Composer: View {
         .animation(.smooth(duration: 0.25), value: slashMatches.map(\.id))
     }
 
-    /// 修改 / 创新 两段式开关：选中的那段带颜色。
+    /// 修改 / 创新 / 优化 三段式开关：选中的那段带颜色。
     private var styleSwitch: some View {
         HStack(spacing: 2) {
-            ForEach([("edit", "修改", "pencil.and.list.clipboard"), ("create", "创新", "sparkles")], id: \.0) { item in
+            ForEach(ChatStyle.all, id: \.self) { key in
+                let item = (key, ChatStyle.name(key), ChatStyle.icon(key))
                 Button {
                     if style != item.0 { onStyle(item.0) }
                 } label: {
@@ -141,7 +157,7 @@ struct Composer: View {
                         .padding(.vertical, 6)
                         .background {
                             if style == item.0 {
-                                Capsule().fill(item.0 == "create" ? Color.purple.gradient : Color.accentColor.gradient)
+                                Capsule().fill(ChatStyle.color(item.0).gradient)
                             }
                         }
                         .contentShape(Capsule())
@@ -190,16 +206,16 @@ struct Composer: View {
         .padding(.horizontal, 12)
     }
 
-    /// 创新模式输入框带一点紫色，AI 在跑时带一点主题色。（不用 interactive：可交互的玻璃会抢触摸）
+    /// 创新 / 优化模式输入框带一点对应的颜色，AI 在跑时带一点主题色。（不用 interactive：可交互的玻璃会抢触摸）
     private var fieldGlass: Glass {
         if running { return Glass.regular.tint(Color.accentColor.opacity(0.10)) }
-        if style == "create" { return Glass.regular.tint(Color.purple.opacity(0.12)) }
+        if style != "edit" { return Glass.regular.tint(ChatStyle.color(style).opacity(0.12)) }
         return Glass.regular
     }
 
     private var placeholder: String {
         if queued { return "任务排队中…" }
         if running { return "AI 正在干活，可以先打草稿" }
-        return style == "create" ? "想到什么新点子？AI 给你几个方向" : "聊剧情、改设定，/ 开头是命令"
+        return ChatStyle.placeholder(style)
     }
 }

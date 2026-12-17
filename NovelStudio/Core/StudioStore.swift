@@ -105,9 +105,9 @@ final class StudioStore {
     var defaultEffort: String {
         didSet { UserDefaults.standard.set(defaultEffort, forKey: "pref.effort") }
     }
-    /// 新聊天默认的聊法（上次选的）：edit 修改 / create 创新。
+    /// 新聊天默认的聊法（上次选的）。
     var defaultStyle: String {
-        get { UserDefaults.standard.string(forKey: "pref.chatStyle") == "create" ? "create" : "edit" }
+        get { ChatStyle.normalize(UserDefaults.standard.string(forKey: "pref.chatStyle")) }
         set { UserDefaults.standard.set(newValue, forKey: "pref.chatStyle") }
     }
     /// 新聊天默认用的 Claude 账号（空 = 服务器默认账号）。
@@ -999,7 +999,7 @@ final class StudioStore {
         }
     }
 
-    /// 切换聊法（修改 / 创新）：先改本地，再告诉服务器；也记成新聊天的默认。
+    /// 切换聊法（修改 / 创新 / 优化）：先改本地，再告诉服务器；也记成新聊天的默认。
     func setStyle(_ id: String, _ style: String) async {
         let previous = chats.first { $0.id == id }?.style ?? details[id]?.meta.style
         applyLocal(id) { $0.style = style }

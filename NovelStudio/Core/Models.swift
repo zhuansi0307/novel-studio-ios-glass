@@ -141,7 +141,7 @@ struct ChatMeta: Identifiable, Hashable {
     var model: String
     var effort: String
     var mode: String
-    /// 聊法：edit 修改模式 / create 创新模式。
+    /// 聊法：edit 修改（全功能）/ create 创新 / optimize 优化。
     var style: String
     var engine: String
     var mainModel: String
@@ -165,7 +165,7 @@ struct ChatMeta: Identifiable, Hashable {
         model = j["model"].str
         effort = j["effort"].str
         mode = j["mode"].string ?? "work"
-        style = j["style"].string == "create" ? "create" : "edit"
+        style = ChatStyle.normalize(j["style"].string)
         engine = j["main"]["engine"].string ?? "claude"
         mainModel = j["main"]["model"].str
         let task = j["task"]
@@ -184,7 +184,7 @@ struct ChatMeta: Identifiable, Hashable {
 
     /// 写作 / 聊剧情已合并成一种聊天（2026-12），旧聊天发下一条时服务器会自动转过来。
     var isDiscussion: Bool { false }
-    var isCreative: Bool { style == "create" }
+
     var isTask: Bool { taskType != nil }
     var updatedDate: Date { Date(timeIntervalSince1970: updated / 1000) }
     var bookName: String { book.split(separator: "/").last.map(String.init) ?? book }

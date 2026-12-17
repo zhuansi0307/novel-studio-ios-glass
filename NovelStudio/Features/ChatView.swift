@@ -215,7 +215,7 @@ struct ChatView: View {
                     canToggleStyle: !m.isTask,
                     onStyle: { style in
                         Task { await store.setStyle(chatId, style) }
-                        store.toast = style == "create" ? "创新模式：放开想，给你几个不同方向" : "修改模式：以现有设定为准"
+                        store.toast = ChatStyle.tip(style)
                     },
                     onSend: send,
                     onStop: { Task { await store.stop(chatId) } }
@@ -340,8 +340,9 @@ struct ChatView: View {
             if let m = meta {
                 if !m.isTask {
                     Picker("聊法", selection: Binding(get: { m.style }, set: { style in Task { await store.setStyle(chatId, style) } })) {
-                        Label("修改模式", systemImage: "pencil.and.list.clipboard").tag("edit")
-                        Label("创新模式", systemImage: "sparkles").tag("create")
+                        ForEach(ChatStyle.all, id: \.self) { key in
+                            Label(ChatStyle.name(key) + "模式", systemImage: ChatStyle.icon(key)).tag(key)
+                        }
                     }
                 }
                 Button {
@@ -425,9 +426,8 @@ struct ChatInfoStrip: View {
                     .accessibilityHint("点开修改模型与写手")
                     GlassChip(text: "正文 " + store.writerDescription(meta.writer, system: meta.system), icon: "pencil.line")
                     if !meta.isTask {
-                        GlassChip(text: meta.isCreative ? "创新模式" : "修改模式",
-                                  icon: meta.isCreative ? "sparkles" : "pencil.and.list.clipboard",
-                                  tint: meta.isCreative ? .purple : nil)
+                        GlassChip(text: ChatStyle.name(meta.style) + "模式", icon: ChatStyle.icon(meta.style),
+                                  tint: meta.style == "edit" ? nil : ChatStyle.color(meta.style))
                     }
                     if let label = meta.taskLabel {
                         GlassChip(text: label, icon: "list.bullet.clipboard", tint: .orange)

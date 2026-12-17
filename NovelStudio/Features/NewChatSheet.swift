@@ -17,7 +17,7 @@ struct NewChatSheet: View {
     init(preset: NewChatPreset?) {
         _system = State(initialValue: preset?.system ?? "webnovel")
         _book = State(initialValue: preset?.book ?? "")
-        _style = State(initialValue: preset?.style ?? (UserDefaults.standard.string(forKey: "pref.chatStyle") == "create" ? "create" : "edit"))
+        _style = State(initialValue: ChatStyle.normalize(preset?.style ?? UserDefaults.standard.string(forKey: "pref.chatStyle")))
         _text = State(initialValue: preset?.text ?? "")
     }
 
@@ -32,12 +32,13 @@ struct NewChatSheet: View {
                     }
                     .pickerStyle(.segmented)
                     Picker("聊法", selection: $style) {
-                        Text("修改").tag("edit")
-                        Text("创新").tag("create")
+                        ForEach(ChatStyle.all, id: \.self) { key in
+                            Text(ChatStyle.name(key)).tag(key)
+                        }
                     }
                     .pickerStyle(.segmented)
                 } footer: {
-                    Text(style == "create" ? "创新模式：放开想，给你几个不同方向的方案，会标出和现有设定冲突的地方。" : "修改模式：以现有设定为准，先核对再给建议。聊定了点「写进去」就写进设定集和大纲。")
+                    Text(ChatStyle.tip(style) + (style == "edit" ? "。" : "。聊定了点「写进去」就写进设定集和大纲。"))
                 }
                 .glassRows()
 
@@ -58,7 +59,7 @@ struct NewChatSheet: View {
                 .glassRows()
 
                 Section {
-                    TextField(style == "create" ? "想到什么新点子？" : "聊剧情、改设定，或者：写第 3 章", text: $text, axis: .vertical)
+                    TextField(ChatStyle.placeholder(style), text: $text, axis: .vertical)
                         .lineLimit(3...8)
                     let commands = store.commands(for: system)
                     if !commands.isEmpty {
