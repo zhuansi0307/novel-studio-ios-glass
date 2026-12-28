@@ -115,6 +115,7 @@ jobs:
             -destination "id=$UDID" -derivedDataPath build \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO > uitest.log 2>&1
           code=$?
+          cp /tmp/cold-launch.png shots/ 2>/dev/null || true
           grep -E "Test Case .*(passed|failed)|error: |Executed|TEST (SUCCEEDED|FAILED)" uitest.log | tail -40
           grep -E "error: " uitest.log | sort -u | head -10 | while IFS= read -r line; do echo "::error::$line"; done
           exit $code

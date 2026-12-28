@@ -78,13 +78,26 @@ final class JumpToLatestTests: XCTestCase {
         app.launchArguments = ["-demo", "-demoLongChat"]
         app.launch()
         let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "第 60 条消息")).firstMatch
-        let opened = last.waitForExistence(timeout: 60)
+        var opened = last.waitForExistence(timeout: 60)
+        if !opened {
+            // 整轮测试的第一次启动：留下现场（界面层级 + 截图），再重开一次，分清是模拟器没就绪还是 App 空白
+            print("COLD_HIERARCHY_START\n\(app.debugDescription.prefix(6000))\nCOLD_HIERARCHY_END")
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = "cold-launch"; shot.lifetime = .keepAlways
+            add(shot)
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/cold-launch.png"))
+            app.terminate()
+            app.launch()
+            opened = last.waitForExistence(timeout: 120)
+        }
         if !opened {
             let shown = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "条消息")).allElementsBoundByIndex
                 .prefix(12).map { String($0.label.prefix(8)) }
             print("VISIBLE_MESSAGES \(shown)")
         }
         XCTAssertTrue(opened && last.isHittable, "打开时没有停在最后一条")
+        sleep(2)
+        XCTAssertFalse(app.buttons["jumpToLatest"].exists, "已经在最底下了，「回到最新」还亮着")
         for _ in 0..<6 { app.swipeDown() }
         sleep(1)
         XCTAssertFalse(last.exists && last.isHittable, "往上翻之后最后一条还在屏幕上，测试没翻上去")
@@ -94,6 +107,7 @@ final class JumpToLatestTests: XCTestCase {
         sleep(2)
         let again = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "第 60 条消息")).firstMatch
         XCTAssertTrue(again.waitForExistence(timeout: 5) && again.isHittable, "点「回到最新」后没有回到最后一条")
+        XCTAssertFalse(app.buttons["jumpToLatest"].exists, "回到最底下后按钮没有收起")
     }
 }
 

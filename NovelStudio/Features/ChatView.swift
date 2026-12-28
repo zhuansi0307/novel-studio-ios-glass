@@ -158,6 +158,16 @@ struct ChatView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 6)
                 .padding(.bottom, 10)
+                // 最底下 160 点只要露出一点就算「在底部」。不按滚动坐标算：输入栏占的高度会让坐标差一截，到底了箭头还亮着
+                .overlay(alignment: .bottom) {
+                    Color.clear.frame(height: 160)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .onScrollVisibilityChange(threshold: 0.01) { near in
+                            nearBottom = near
+                            if near { unseen = 0 }
+                        }
+                }
                 .animation(.smooth(duration: 0.35), value: d.messages.count)
                 // 切模式只动输入栏，消息列表不跟着做动画
                 .transaction(value: m.style) { $0.animation = nil }
@@ -182,12 +192,6 @@ struct ChatView: View {
                         proxy.scrollTo("bottom", anchor: .bottom)
                     }
                 }
-            }
-            .onScrollGeometryChange(for: Bool.self) { geo in
-                geo.visibleRect.maxY >= geo.contentSize.height - 160
-            } action: { _, near in
-                nearBottom = near
-                if near { unseen = 0 }
             }
             .onChange(of: d.messages.last?.stableId) { old, new in
                 // 末尾来了新消息（载入更早的消息只改开头，不算）
