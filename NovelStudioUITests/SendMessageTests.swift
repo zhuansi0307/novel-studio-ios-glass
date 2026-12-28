@@ -84,7 +84,7 @@ final class JumpToLatestTests: XCTestCase {
                 .prefix(12).map { String($0.label.prefix(8)) }
             print("VISIBLE_MESSAGES \(shown)")
         }
-        XCTAssertTrue(opened, "打开时没有停在最后一条")
+        XCTAssertTrue(opened && last.isHittable, "打开时没有停在最后一条")
         for _ in 0..<6 { app.swipeDown() }
         sleep(1)
         XCTAssertFalse(last.exists && last.isHittable, "往上翻之后最后一条还在屏幕上，测试没翻上去")
@@ -126,6 +126,8 @@ final class ModeSwitchKeepsMessagesTests: XCTestCase {
         app.launch()
         let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "第 60 条消息")).firstMatch
         XCTAssertTrue(last.waitForExistence(timeout: 180), "打开时没有停在最后一条")
+        sleep(2)
+        XCTAssertTrue(last.isHittable, "打开后最后一条不在屏幕上")
         for key in ["style-create", "style-edit", "style-create", "style-edit"] {
             app.buttons[key].tap()
             sleep(1)

@@ -16,6 +16,8 @@ struct ChatView: View {
     @State private var nearBottom = true
     @State private var unseen = 0
     @State private var loadingOlder = false
+    /// 只画最近这么多条，更早的点按钮展开。不用懒加载：懒加载的高度是估的，和「停在底部」一起用会滚过头，整屏空白。
+    @State private var shown = 20
     @State private var finishedTick = 0
     @State private var sendTick = 0
     @State private var showCompact = false
@@ -128,9 +130,9 @@ struct ChatView: View {
         let canApplyAny = !m.book.isEmpty && !m.isTask && !m.running
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 18) {
                     ChatInfoStrip(meta: m, onModel: { showEngine = true }, onContext: { askCompact(m) })
-                    if d.olderCount > 0 {
+                    if d.olderCount > 0 || d.messages.count > shown {
                         olderButton(d, proxy: proxy)
                     }
                     if d.messages.isEmpty {
@@ -141,7 +143,7 @@ struct ChatView: View {
                         }
                         .padding(.top, 30)
                     }
-                    ForEach(d.messages, id: \.stableId) { message in
+                    ForEach(d.messages.suffix(shown), id: \.stableId) { message in
                         MessageRow(message: message,
                                    canApply: message.id == latestProposal,
                                    canApplyAny: canApplyAny && message.role == "assistant",
@@ -190,6 +192,7 @@ struct ChatView: View {
             .onChange(of: d.messages.last?.stableId) { old, new in
                 // 末尾来了新消息（载入更早的消息只改开头，不算）
                 guard let new, new != old else { return }
+                if old != nil { shown += 1 }   // 往上翻着看时，来新消息不把最上面那条挤掉
                 let mine = d.messages.last?.role == "user"
                 if nearBottom || mine {
                     withAnimation(.smooth(duration: 0.35)) { proxy.scrollTo("bottom", anchor: .bottom) }
@@ -280,10 +283,14 @@ struct ChatView: View {
         Button {
             guard !loadingOlder else { return }
             loadingOlder = true
-            let anchor = d.messages.first?.stableId
+            let anchor = d.messages.suffix(shown).first?.stableId
+            let local = d.messages.count > shown
             Task {
-                await store.loadChat(chatId, full: true)
+                // 本机还有没画出来的就先展开，没有了再向服务器要全部
+                if !local { await store.loadChat(chatId, full: true) }
+                shown += 30
                 loadingOlder = false
+                try? await Task.sleep(for: .milliseconds(30))
                 if let anchor { proxy.scrollTo(anchor, anchor: .top) }
             }
         } label: {
@@ -293,7 +300,7 @@ struct ChatView: View {
                 } else {
                     Image(systemName: "clock.arrow.circlepath")
                 }
-                Text(loadingOlder ? "正在载入…" : "载入更早的 \(d.olderCount) 条消息")
+                Text(loadingOlder ? "正在载入…" : "载入更早的 \(d.olderCount + max(0, d.messages.count - shown)) 条消息")
             }
             .font(.footnote.weight(.medium))
             .padding(.horizontal, 16)

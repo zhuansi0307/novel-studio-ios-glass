@@ -102,6 +102,9 @@ jobs:
           xcrun simctl launch "$UDID" $B -demo -demoSettings -pref.backdrop ink; shot 17-ink-settings-light 8; alive ink-light
           xcrun simctl terminate "$UDID" $B || true
 
+          xcrun simctl launch "$UDID" $B -demo -demoLongChat; shot 18-longchat 8; alive longchat
+          xcrun simctl terminate "$UDID" $B || true
+
           ls -la shots
           ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i novel || echo "no crash reports"
 
