@@ -141,7 +141,7 @@ struct ChatMeta: Identifiable, Hashable {
     var model: String
     var effort: String
     var mode: String
-    /// 聊法：edit 修改（全功能）/ create 创新 / optimize 优化。
+    /// 模式：edit 可编辑 / create 只读（ChatStyle.readOnly）。
     var style: String
     var engine: String
     var mainModel: String

@@ -17,6 +17,9 @@ jobs:
           sudo xcode-select -s "$XC/Contents/Developer"
           xcodebuild -version
 
+      - name: Metal toolchain (墨水背景的着色器要用)
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+
       - name: Generate project
         run: brew install xcodegen && xcodegen generate
 
@@ -87,6 +90,17 @@ jobs:
           xcrun simctl terminate "$UDID" $B || true
           xcrun simctl launch "$UDID" $B -demo; shot 07-chats-dark 7
           xcrun simctl launch "$UDID" com.apple.Preferences; shot 08-island-dark 5
+
+          xcrun simctl terminate "$UDID" $B || true
+          xcrun simctl launch "$UDID" $B -demo -pref.backdrop ink; shot 14-ink-dark 8; alive ink
+          xcrun simctl terminate "$UDID" $B || true
+          xcrun simctl launch "$UDID" $B -demo -demoIdleChat -pref.backdrop ink; shot 15-ink-chat-dark 8
+          xcrun simctl terminate "$UDID" $B || true
+          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl launch "$UDID" $B -demo -demoIdleChat -pref.backdrop ink; shot 16-ink-chat-light 8
+          xcrun simctl terminate "$UDID" $B || true
+          xcrun simctl launch "$UDID" $B -demo -demoSettings -pref.backdrop ink; shot 17-ink-settings-light 8; alive ink-light
+          xcrun simctl terminate "$UDID" $B || true
 
           ls -la shots
           ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i novel || echo "no crash reports"

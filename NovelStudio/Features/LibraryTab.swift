@@ -391,16 +391,16 @@ struct BookDetailView: View {
                         .buttonStyle(.glassProminent)
                         HStack(spacing: 10) {
                         Button {
-                            store.presentNewChat(NewChatPreset(system: book.system, book: book.rel, mode: "work"))
+                            store.quickNewChat(system: book.system, book: book.rel)
                         } label: {
                             Label("聊天", systemImage: "bubble.left")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glass)
                         Button {
-                            store.presentNewChat(NewChatPreset(system: book.system, book: book.rel, mode: "work", style: "create"))
+                            store.presentNewChat(NewChatPreset(system: book.system, book: book.rel, mode: "work", style: ChatStyle.readOnly))
                         } label: {
-                            Label("创新脑洞", systemImage: "sparkles")
+                            Label("只读闲聊", systemImage: "book")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glass)

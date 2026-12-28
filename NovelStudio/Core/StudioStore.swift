@@ -67,6 +67,8 @@ final class StudioStore {
     var selectedTab: AppTab = .chats
     var chatsPath: [Route] = []
     var showNewChat = false
+    /// 正在开新聊天（按钮转圈，防连点）。
+    var openingChat = false
     var newChatPreset: NewChatPreset? = nil
     var toast: String? = nil
     /// 当前显示着的内页（聊天、阅读器、作品、文件）数量；大于 0 时收起标签栏配件。
@@ -105,7 +107,7 @@ final class StudioStore {
     var defaultEffort: String {
         didSet { UserDefaults.standard.set(defaultEffort, forKey: "pref.effort") }
     }
-    /// 新聊天默认的聊法（上次选的）。
+    /// 新聊天默认的模式（上次选的）。
     var defaultStyle: String {
         get { ChatStyle.normalize(UserDefaults.standard.string(forKey: "pref.chatStyle")) }
         set { UserDefaults.standard.set(newValue, forKey: "pref.chatStyle") }
@@ -700,6 +702,31 @@ final class StudioStore {
         chatsPath = [.chat(id)]
     }
 
+    /// 点一下直接开新聊天：没指定作品就接着用最近那个聊天的工作区和作品，模式用上次选的。
+    func quickNewChat(system: String? = nil, book: String? = nil) {
+        guard !openingChat else { return }
+        let recent = chats.filter { !$0.isTask && (system == nil || $0.system == system) }.max { $0.updated < $1.updated }
+        let sys = system ?? recent?.system ?? "webnovel"
+        let target = book ?? recent?.book ?? ""
+        // 刚开的空聊天还没说话：直接回到那个，不攒一堆空的
+        if let empty = chats.first(where: {
+            !$0.isTask && $0.system == sys && $0.book == target && details[$0.id]?.messages.isEmpty == true
+        }) {
+            openChat(empty.id)
+            return
+        }
+        openingChat = true
+        Task {
+            do {
+                let id = try await createChat(system: sys, book: target, style: defaultStyle, text: "", selection: newSelection(system: sys))
+                openChat(id)
+            } catch {
+                report(error)
+            }
+            openingChat = false
+        }
+    }
+
     func presentNewChat(_ preset: NewChatPreset? = nil) {
         newChatPreset = preset
         showNewChat = true
@@ -953,6 +980,17 @@ final class StudioStore {
         body["requestId"] = Self.requestId()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { body["text"] = trimmed }
+        #if DEBUG
+        if demoMode {
+            let meta = ChatMeta(json: JSON(any: ["id": Self.requestId(), "title": "新聊天", "system": system, "book": book, "style": style,
+                                                 "updated": Date().timeIntervalSince1970 * 1000] as [String: Any]))
+            var d = ChatDetail(json: JSON(any: meta.dict))
+            d.messages = []
+            details[meta.id] = d
+            upsertMeta(meta, fromEvent: false)
+            return meta.id
+        }
+        #endif
         let j = try await api.call("POST", "/api/chats", body: body, timeout: 60)
         let d = ChatDetail(json: j["chat"])
         guard !d.meta.id.isEmpty else { throw APIError(status: 0, message: "没有创建成功") }
@@ -999,7 +1037,7 @@ final class StudioStore {
         }
     }
 
-    /// 切换聊法（修改 / 创新 / 优化）：先改本地，再告诉服务器；也记成新聊天的默认。
+    /// 切换模式（可编辑 / 只读）：先改本地，再告诉服务器；也记成新聊天的默认。
     func setStyle(_ id: String, _ style: String) async {
         let previous = chats.first { $0.id == id }?.style ?? details[id]?.meta.style
         applyLocal(id) { $0.style = style }
@@ -1142,7 +1180,7 @@ final class StudioStore {
         } else if !chat.book.isEmpty && !file.hasPrefix(chat.book + "/") {
             // 「正文/第0001章.md」这类书内路径：补上书的目录
             let first = file.split(separator: "/").first.map(String.init) ?? file
-            let inBook: Set<String> = ["正文", "大纲", "设定集", "设定", "审查报告", "参考原文", "追踪", "_设定草稿", ".webnovel", ".story-system"]
+            let inBook: Set<String> = ["正文", "大纲", "支线", "约束", "设定集", "设定", "审查报告", "参考原文", "追踪", "_设定草稿", ".webnovel", ".story-system"]
             if inBook.contains(first) || !file.contains("/") { file = chat.book + "/" + file }
         }
         return (file, isDir)

@@ -457,7 +457,9 @@ struct WallpaperPeek: ViewModifier {
     @State private var saved = false
     @GestureState private var pinching = false
 
-    private var available: Bool { store.backgroundImage != nil && store.backgroundSharp != nil }
+    @AppStorage("pref.backdrop") private var backdrop = "color"
+
+    private var available: Bool { backdrop != "ink" && store.backgroundImage != nil && store.backgroundSharp != nil }
     private var showLayer: Bool { open || progress > 0.001 }
 
     func body(content: Content) -> some View {

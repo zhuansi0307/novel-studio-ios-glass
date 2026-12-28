@@ -7,6 +7,7 @@ struct SettingsView: View {
     @AppStorage("reader.serif") private var serif = true
     @AppStorage("pref.liveBackground") private var liveBackground = true
     @AppStorage("pref.theme") private var theme = "auto"
+    @AppStorage("pref.backdrop") private var backdrop = "color"
     @AppStorage("gallery.reveal") private var galleryReveal = true
     @State private var confirmLogout = false
     @State private var cacheBytes: Int? = nil
@@ -116,13 +117,22 @@ struct SettingsView: View {
                 }
                 .glassRows()
 
-                Section("外观") {
+                Section {
                     Picker("外观", selection: $theme) {
                         Text("跟随系统").tag("auto")
                         Text("浅色").tag("light")
                         Text("深色").tag("dark")
                     }
                     .pickerStyle(.segmented)
+                    Picker("背景", selection: $backdrop) {
+                        Text("彩色 / 插画").tag("color")
+                        Text("黑白墨水").tag("ink")
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text("外观")
+                } footer: {
+                    Text("黑白墨水：浅色是白纸黑墨，深色是黑底白墨。选了墨水就不显示插画，换回来插画还在。")
                 }
                 .glassRows()
 

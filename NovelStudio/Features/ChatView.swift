@@ -46,6 +46,11 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .detailScreen()
         .toolbar {
+            // 直接开新聊天：沿用这个聊天的工作区和作品
+            ToolbarItem(placement: .topBarTrailing) {
+                NewChatButton { store.quickNewChat(system: meta?.system, book: meta?.book) }
+            }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) { chatMenu }
         }
         .task(id: chatId) { await store.loadChat(chatId) }
@@ -152,6 +157,8 @@ struct ChatView: View {
                 .padding(.top, 6)
                 .padding(.bottom, 10)
                 .animation(.smooth(duration: 0.35), value: d.messages.count)
+                // 切模式只动输入栏，消息列表不跟着做动画
+                .transaction(value: m.style) { $0.animation = nil }
             }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
@@ -188,6 +195,16 @@ struct ChatView: View {
                     withAnimation(.smooth(duration: 0.35)) { proxy.scrollTo("bottom", anchor: .bottom) }
                 } else if old != nil {
                     unseen += 1
+                }
+            }
+            .onChange(of: m.style) {
+                // 切模式会带动画重排输入栏，懒加载的长消息偶尔整屏变空白：原来在底部就重新贴一次底
+                guard nearBottom else { return }
+                Task {
+                    for delay in [30, 320] {
+                        try? await Task.sleep(for: .milliseconds(delay))
+                        proxy.scrollTo("bottom", anchor: .bottom)
+                    }
                 }
             }
             .onChange(of: d.messages.last?.text.count ?? 0) {
@@ -339,7 +356,7 @@ struct ChatView: View {
         Menu {
             if let m = meta {
                 if !m.isTask {
-                    Picker("聊法", selection: Binding(get: { m.style }, set: { style in Task { await store.setStyle(chatId, style) } })) {
+                    Picker("模式", selection: Binding(get: { m.style }, set: { style in Task { await store.setStyle(chatId, style) } })) {
                         ForEach(ChatStyle.all, id: \.self) { key in
                             Label(ChatStyle.name(key) + "模式", systemImage: ChatStyle.icon(key)).tag(key)
                         }
@@ -401,6 +418,25 @@ struct ChatView: View {
         showCompact = true
     }
 
+}
+
+/// 右上角「新聊天」：点一下就进新聊天，等服务器时转圈。
+struct NewChatButton: View {
+    @Environment(StudioStore.self) private var store
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            if store.openingChat {
+                ProgressView().controlSize(.small)
+            } else {
+                Image(systemName: "square.and.pencil")
+            }
+        }
+        .disabled(store.openingChat)
+        .accessibilityIdentifier("newChatButton")
+        .accessibilityLabel("新聊天")
+    }
 }
 
 /// 聊天顶部的玻璃信息条：工作区、作品、模型、上下文占用。

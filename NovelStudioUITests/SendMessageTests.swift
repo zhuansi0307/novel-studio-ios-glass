@@ -96,3 +96,40 @@ final class JumpToLatestTests: XCTestCase {
         XCTAssertTrue(again.waitForExistence(timeout: 5) && again.isHittable, "点「回到最新」后没有回到最后一条")
     }
 }
+
+/// 右上角「新聊天」点一下就进新聊天（不弹表单）；模式只有可编辑 / 只读，来回能切。
+final class NewChatTests: XCTestCase {
+    func testNewChatAndModes() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-demoIdleChat"]
+        app.launch()
+        let create = app.buttons["newChatButton"].firstMatch
+        XCTAssertTrue(create.waitForExistence(timeout: 180), "聊天里没有新聊天按钮")
+        create.tap()
+        XCTAssertTrue(app.navigationBars["新聊天"].waitForExistence(timeout: 10), "点了没有进新聊天")
+        XCTAssertTrue(app.buttons["sendButton"].waitForExistence(timeout: 5), "进的不是聊天页")
+        XCTAssertFalse(app.buttons["style-optimize"].exists, "还有第三种模式")
+        let read = app.buttons["style-create"]
+        XCTAssertTrue(read.exists, "没有只读开关")
+        read.tap()
+        XCTAssertTrue(app.buttons["style-edit"].exists, "没有可编辑开关")
+    }
+}
+
+/// 长聊天里来回切模式，最后一条消息要一直在屏幕上（不能整屏空白）。
+final class ModeSwitchKeepsMessagesTests: XCTestCase {
+    func testMessagesStayVisible() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-demoLongChat"]
+        app.launch()
+        let last = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "第 60 条消息")).firstMatch
+        XCTAssertTrue(last.waitForExistence(timeout: 180), "打开时没有停在最后一条")
+        for key in ["style-create", "style-edit", "style-create", "style-edit"] {
+            app.buttons[key].tap()
+            sleep(1)
+            XCTAssertTrue(last.exists && last.isHittable, "切到 \(key) 后消息不见了")
+        }
+    }
+}

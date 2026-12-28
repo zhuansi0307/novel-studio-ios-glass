@@ -157,7 +157,7 @@ enum FileLinks {
     private static let codeRE = try! NSRegularExpression(pattern: "`([^`\\n]+)`")
     private static let linkRE = try! NSRegularExpression(pattern: "\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\)")
     private static let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-~")
-    private static let bookFolders = ["正文", "大纲", "设定集", "设定", "审查报告", "参考原文", "追踪", "拆文库", "待拆", "长篇", "短篇", "_设定草稿"]
+    private static let bookFolders = ["正文", "大纲", "支线", "约束", "设定集", "设定", "审查报告", "参考原文", "追踪", "拆文库", "待拆", "长篇", "短篇", "_设定草稿"]
 
     static func looksLikePath(_ t: String) -> Bool {
         guard t.count > 1, t.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return false }

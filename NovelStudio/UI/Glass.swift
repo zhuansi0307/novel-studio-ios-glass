@@ -25,12 +25,16 @@ struct AmbientBackground: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("pref.liveBackground") private var live = true
+    @AppStorage("pref.backdrop") private var backdrop = "color"
     @Environment(StudioStore.self) private var store
 
     var body: some View {
         let animate = live && !reduceMotion
         ZStack {
-            if !vivid, let image = store.backgroundImage {
+            if backdrop == "ink" {
+                InkBackground(animate: animate)
+                    .transition(.opacity)
+            } else if !vivid, let image = store.backgroundImage {
                 GalleryBackground(sharp: store.backgroundSharp, soft: store.backgroundSoft, blurred: image,
                                   revealAt: store.backgroundRevealAt, animate: animate)
                     .id(store.backgroundId)
@@ -41,6 +45,7 @@ struct AmbientBackground: View {
             }
         }
         .animation(.easeInOut(duration: 0.9), value: store.backgroundId)
+        .animation(.easeInOut(duration: 0.9), value: backdrop)
         .ignoresSafeArea()
     }
 
@@ -96,6 +101,25 @@ struct AmbientBackground: View {
 
     private func dmix(_ r: Double, _ g: Double, _ b: Double, _ k: Double) -> Color {
         Color(red: 0.06 + (r - 0.06) * k, green: 0.06 + (g - 0.06) * k, blue: 0.11 + (b - 0.11) * k)
+    }
+}
+
+/// 黑白墨水：墨在水里慢慢晕开（Ink.metal）。浅色是白纸黑墨，深色是黑底白墨。流得很慢，30 帧就顺，省电。
+struct InkBackground: View {
+    var animate: Bool
+    @Environment(\.colorScheme) private var scheme
+    private static let start = Date()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animate)) { context in
+            let t = 100 + (animate ? context.date.timeIntervalSince(Self.start) : 0)
+            GeometryReader { geo in
+                Rectangle()
+                    .fill(scheme == .dark ? Color.black : Color.white)
+                    .colorEffect(ShaderLibrary.inkWash(.float2(geo.size), .float(t), .float(scheme == .dark ? 1 : 0)))
+            }
+        }
+        .ignoresSafeArea()
     }
 }
 

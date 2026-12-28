@@ -17,7 +17,9 @@ struct NewChatSheet: View {
     init(preset: NewChatPreset?) {
         _system = State(initialValue: preset?.system ?? "webnovel")
         _book = State(initialValue: preset?.book ?? "")
-        _style = State(initialValue: ChatStyle.normalize(preset?.style ?? UserDefaults.standard.string(forKey: "pref.chatStyle")))
+        // 带着命令进来的（拆解、写章）要动文件，直接用可编辑
+        let command = preset?.text?.hasPrefix("/") == true
+        _style = State(initialValue: command ? "edit" : ChatStyle.normalize(preset?.style ?? UserDefaults.standard.string(forKey: "pref.chatStyle")))
         _text = State(initialValue: preset?.text ?? "")
     }
 
@@ -31,7 +33,7 @@ struct NewChatSheet: View {
                         }
                     }
                     .pickerStyle(.segmented)
-                    Picker("聊法", selection: $style) {
+                    Picker("模式", selection: $style) {
                         ForEach(ChatStyle.all, id: \.self) { key in
                             Text(ChatStyle.name(key)).tag(key)
                         }
@@ -67,7 +69,7 @@ struct NewChatSheet: View {
                             GlassEffectContainer(spacing: 8) {
                                 HStack(spacing: 8) {
                                     ForEach(commands) { command in
-                                        Button(command.label) { text = command.text }
+                                        Button(command.label) { style = "edit"; text = command.text }
                                             .buttonStyle(.glass)
                                             .controlSize(.small)
                                     }

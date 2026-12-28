@@ -1,18 +1,16 @@
 import SwiftUI
 
-/// 三种聊法：修改（全功能，直接动手改）、创新（不断抛新概念新点子）、优化（在现有内容上不断改进）。
+/// 两种模式：可编辑（让它改什么就直接改）、只读（聊设定聊剧情，服务器锁住写入）。
 enum ChatStyle {
-    static let all = ["edit", "create", "optimize"]
-    static func normalize(_ s: String?) -> String { all.contains(s ?? "") ? s! : "edit" }
-    static func name(_ s: String) -> String { ["create": "创新", "optimize": "优化"][s] ?? "修改" }
-    static func icon(_ s: String) -> String { ["create": "sparkles", "optimize": "wand.and.stars"][s] ?? "pencil.and.list.clipboard" }
-    static func color(_ s: String) -> Color { s == "create" ? .purple : s == "optimize" ? .green : .accentColor }
-    static func tip(_ s: String) -> String {
-        ["create": "创新：不断提出新概念、新想法", "optimize": "优化：在现有内容上不断改进"][s] ?? "修改：全功能，让它改什么就直接改"
-    }
-    static func placeholder(_ s: String) -> String {
-        ["create": "聊个方向，它会不断抛新点子", "optimize": "想优化哪块？它会一轮轮找可改进的地方"][s] ?? "要改什么直接说，/ 开头是命令"
-    }
+    /// 只读沿用服务器上的旧值 create。
+    static let readOnly = "create"
+    static let all = ["edit", readOnly]
+    static func normalize(_ s: String?) -> String { s == readOnly || s == "optimize" ? readOnly : "edit" }
+    static func name(_ s: String) -> String { s == readOnly ? "只读" : "可编辑" }
+    static func icon(_ s: String) -> String { s == readOnly ? "book" : "pencil.and.list.clipboard" }
+    static func color(_ s: String) -> Color { s == readOnly ? .teal : .accentColor }
+    static func tip(_ s: String) -> String { s == readOnly ? "只读：聊设定聊剧情，不动文件" : "可编辑：让它改什么就直接改" }
+    static func placeholder(_ s: String) -> String { s == readOnly ? "聊聊设定、剧情、人物" : "要改什么直接说，/ 开头是命令" }
 }
 
 /// 底部玻璃输入栏：快捷命令胶囊 + 输入框 + 发送/停止。
@@ -21,7 +19,7 @@ struct Composer: View {
     let running: Bool
     let queued: Bool
     let sending: Bool
-    /// 聊法：edit 修改 / create 创新 / optimize 优化。
+    /// 模式：可编辑 / 只读。
     var style = "edit"
     let commands: [StudioCommand]
     var systemName = ""
@@ -37,9 +35,9 @@ struct Composer: View {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending && !queued && !running
     }
 
-    /// 输入「/」开头时匹配的命令（同网页版：只看第一个词，聊剧情模式不弹）。
+    /// 输入「/」开头时匹配的命令（只看第一个词；只读模式跑不了命令，不弹）。
     private var slashMatches: [StudioCommand] {
-        guard text.hasPrefix("/"), !text.contains("\n") else { return [] }
+        guard style == "edit", text.hasPrefix("/"), !text.contains("\n") else { return [] }
         let query = text.dropFirst()
         guard !query.contains(" ") else { return [] }
         let q = query.lowercased()
@@ -48,20 +46,23 @@ struct Composer: View {
         }
     }
 
+    /// 快捷命令都是写章、规划这类要动文件的，只在可编辑模式下出现。
+    private var showsCommands: Bool { style == "edit" && !commands.isEmpty && text.isEmpty && !running }
+
     var body: some View {
         VStack(spacing: 8) {
             if !slashMatches.isEmpty {
                 slashMenu
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            if canToggleStyle || (!commands.isEmpty && text.isEmpty && !running) {
+            if canToggleStyle || showsCommands {
                 ScrollView(.horizontal, showsIndicators: false) {
                     GlassEffectContainer(spacing: 8) {
                         HStack(spacing: 8) {
                             if canToggleStyle {
                                 styleSwitch
                             }
-                            if text.isEmpty && !running {
+                            if showsCommands {
                             ForEach(commands) { command in
                                 Button {
                                     text = command.text
@@ -142,7 +143,7 @@ struct Composer: View {
         .animation(.smooth(duration: 0.25), value: slashMatches.map(\.id))
     }
 
-    /// 修改 / 创新 / 优化 三段式开关：选中的那段带颜色。
+    /// 可编辑 / 只读 两段式开关：选中的那段带颜色。
     private var styleSwitch: some View {
         HStack(spacing: 2) {
             ForEach(ChatStyle.all, id: \.self) { key in
@@ -206,7 +207,7 @@ struct Composer: View {
         .padding(.horizontal, 12)
     }
 
-    /// 创新 / 优化模式输入框带一点对应的颜色，AI 在跑时带一点主题色。（不用 interactive：可交互的玻璃会抢触摸）
+    /// 只读模式输入框带一点对应的颜色，AI 在跑时带一点主题色。（不用 interactive：可交互的玻璃会抢触摸）
     private var fieldGlass: Glass {
         if running { return Glass.regular.tint(Color.accentColor.opacity(0.10)) }
         if style != "edit" { return Glass.regular.tint(ChatStyle.color(style).opacity(0.12)) }

@@ -30,6 +30,9 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
+      - name: Metal toolchain (墨水背景的着色器要用)
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+
       - name: Install XcodeGen
         run: brew install xcodegen
 

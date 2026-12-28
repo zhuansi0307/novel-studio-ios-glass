@@ -109,18 +109,23 @@ struct ChatsTab: View {
                         .buttonStyle(.glassProminent)
                     } else {
                         Menu {
-                            Button("新聊天", systemImage: "square.and.pencil") {
+                            Button("选作品新建…", systemImage: "book.closed") {
                                 store.presentNewChat(NewChatPreset(system: filter.isEmpty ? nil : filter))
                             }
                             Button("多选删除", systemImage: "checkmark.circle") {
                                 withAnimation(.smooth) { selecting = true; selected = [] }
                             }
                         } label: {
-                            Image(systemName: "square.and.pencil")
+                            if store.openingChat {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "square.and.pencil")
+                            }
                         } primaryAction: {
-                            store.presentNewChat(NewChatPreset(system: filter.isEmpty ? nil : filter))
+                            store.quickNewChat(system: filter.isEmpty ? nil : filter)
                         }
-                        .accessibilityLabel("新聊天（长按多选）")
+                        .accessibilityIdentifier("newChatButton")
+                        .accessibilityLabel("新聊天（长按选作品或多选）")
                     }
                 }
             }
